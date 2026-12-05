@@ -21,9 +21,12 @@
   - [x] M2.1c: Sheet-aware session persistence and simulator (34/34 tests and duplex persistence passed)
   - [x] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards (38/38 tests and HTTP acceptance passed)
 - [ ] M3: Pricing engine and Hungarian dashboard
-  - [ ] M3.1: Pricing engine, quote and persistent checkout (implemented; acceptance pending)
-  - [ ] M3.2: Hungarian operator dashboard and editable rates
+  - [x] M3.1: Pricing engine, quote and persistent checkout (48/48 tests and HTTP checkout passed)
+  - [ ] M3.2: Hungarian operator dashboard and per-session editable rates (implemented; browser acceptance pending)
 - [ ] M4: History, statistics and CSV export
+  - [ ] M4.1: Persistent tariff settings and completed-session reprint
+  - [ ] M4.2: History, statistics and export
+- [ ] M4.3: Dedicated 80 mm thermal printer integration and physical acceptance
 - [ ] M5: Live read-only printer integration
 - [ ] M6: Physical printing acceptance tests
 
@@ -68,3 +71,7 @@ Version 0.3.0 exposes mock-only current/start/observe/stop/cancel and simulator 
 ## Pricing and checkout (M3.1)
 
 Version 0.4.0 adds eight per-sheet price categories. Defaults: A4 BW simplex/duplex 50/60, A3 BW 70/80, A4 color simplex 500, A3 color simplex 1000 HUF. Color duplex prices are unset and must be explicitly supplied for nonzero quantities. A3 and color defaults are provisional; all rates can be overridden per quote. Student discount 15%, rounded once to nearest whole HUF half-up; cash-register rounding/payment is out of scope. No prepaid discount handling. Ambiguous or inconsistent counters require all eight manually entered quantities and a reason; changing detected quantities also requires a reason. Raw snapshots stay unchanged. SQLite migration adds a nullable checkout JSON column; completion atomically persists the calculated quote and releases the open session. Duplicate completion is rejected. Mock records remain identified by mock source IDs; no real billing enabled. GET /api/pricing/defaults, POST /api/sessions/{id}/quote and /complete (same mutation header and mock guard). Quote is non-persistent; defaults are not yet editable persistently. Acceptance: seven suites (48 tests) and HTTP checkout exercise. No UI beyond scaffold, no receipt/payment integration.
+
+## Hungarian dashboard and 80 mm output (M3.2)
+
+Version 0.5.0 serves a self-contained responsive Hungarian dashboard with start/stop/cancel, two-second active-session polling, developer simulator controls, impression and sheet metrics, manual eight-category quantities and per-session prices, student discount, server-validated quote and checkout. Editing any quote input invalidates approval; checkout sends the approved options. No live session operations are enabled yet. A completed mock checkout can print an itemized 72 mm-wide content layout for 80 mm roll paper via the browser print dialog; select the thermal printer and 80 mm paper in its driver, disable browser headers/footers, and validate margins on hardware. Slip is explicitly marked test and non-fiscal, not a receipt or invoice. Direct or silent printing, printer protocol/connection discovery, cut control, and reprinting from persisted history are deferred. Last completed checkout is retained only in the current page; database record persists. Authentication and persistent tariff settings remain pending. Acceptance: all 48 regression tests, verify dashboard HTTP response, exercise a mock session in browser and verify print preview (no physical output necessary). No browser acceptance claimed until operator tests it.
