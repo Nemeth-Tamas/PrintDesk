@@ -1,6 +1,7 @@
 """Mock-only HTTP session lifecycle until real hardware calibration."""
 from dataclasses import asdict
 from datetime import date
+from contextlib import closing
 import csv
 import io
 import sqlite3
@@ -243,7 +244,7 @@ def session_router(printer, backend, db_path):
         # SQLite online backup includes committed state even if the source uses WAL.
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "printdesk.db"
-            with sqlite3.connect(engine.path) as source, sqlite3.connect(target) as destination:
+            with closing(sqlite3.connect(engine.path)) as source, closing(sqlite3.connect(target)) as destination:
                 source.backup(destination)
             data = target.read_bytes()
         return Response(data, media_type="application/vnd.sqlite3",
