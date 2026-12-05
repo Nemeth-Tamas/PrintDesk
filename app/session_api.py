@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.printer.backend import MockPrinter
 from app.printer.snmp import PrinterError
 from app.sessions import SessionEngine, SessionConflict
-from app.pricing import DEFAULT_RATES, PricingError
+from app.pricing import PricingError
 
 
 class ConfirmStop(BaseModel):
@@ -36,6 +36,11 @@ class CheckoutOptions(BaseModel):
     rates: dict[str, int | None] | None = None
     student: bool = False
     reason: str = Field(default="", max_length=500)
+
+
+class TariffSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    rates: dict[str, int | None]
 
 
 def session_router(printer, backend, db_path):
@@ -88,8 +93,27 @@ def session_router(printer, backend, db_path):
 
     @router.get("/pricing/defaults")
     def pricing_defaults():
-        return {"rates": DEFAULT_RATES, "currency": "HUF", "unit": "sheet",
+        return {"rates": call(engine.rates), "currency": "HUF", "unit": "sheet",
                 "student_discount_percent": 15}
+
+    @router.put("/pricing/defaults", dependencies=[Depends(mutation_guard)])
+    def update_pricing(options: TariffSettings):
+        return {"rates": call(engine.set_rates, options.rates)}
+
+    @router.get("/sessions/completed")
+    def completed(limit: int = 30, offset: int = 0):
+        mock_only()
+        if not 1 <= limit <= 100 or not 0 <= offset <= 1000000:
+            raise HTTPException(422, "Invalid pagination")
+        return {"sessions": call(engine.completed, limit, offset)}
+
+    @router.get("/sessions/completed/{session_id}")
+    def completed_detail(session_id: str):
+        mock_only()
+        row = call(engine.completed_by_id, session_id)
+        if row is None:
+            raise HTTPException(404, "Completed session not found")
+        return row
 
     @router.post("/sessions/{session_id}/quote", dependencies=[Depends(mutation_guard)])
     def preview(session_id: str, options: CheckoutOptions):
