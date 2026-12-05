@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from app.printer.snmp import CounterSnapshot, PrinterError
 from app.printer.sheets import BillingSnapshot, SheetGroup, sheet_summary
-from app.pricing import quote, DEFAULT_RATES, validate_rates, validate_tiers, PricingError, KEYS
+from app.pricing import quote, DEFAULT_RATES, validate_rates, validate_tiers, PricingError, KEYS, DEFAULT_TIERS
 
 
 class SessionConflict(RuntimeError):
@@ -246,8 +246,8 @@ class SessionEngine:
 
     @staticmethod
     def _tiers(db):
-        row = db.execute("SELECT value FROM settings WHERE key='volume_tiers'").fetchone()
-        return validate_tiers(json.loads(row["value"])) if row else []
+        row = db.execute("SELECT value FROM settings WHERE key='unit_discount_tiers'").fetchone()
+        return validate_tiers(json.loads(row["value"])) if row else validate_tiers(DEFAULT_TIERS)
 
     def tiers(self):
         with self._transaction() as db:
@@ -256,7 +256,7 @@ class SessionEngine:
     def set_tiers(self, tiers):
         tiers = validate_tiers(tiers)
         with self._transaction() as db:
-            db.execute("INSERT INTO settings (key,value) VALUES ('volume_tiers',?) "
+            db.execute("INSERT INTO settings (key,value) VALUES ('unit_discount_tiers',?) "
                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                        (json.dumps(tiers),))
             return tiers
