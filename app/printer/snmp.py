@@ -88,6 +88,10 @@ class SNMPPrinter:
             raise PrinterError("Missing or nonnumeric SNMP counters")
         return tuple(int(line) for line in lines)
 
+    def read_billing(self):
+        from app.printer.sheets import read_billing_snapshot
+        return read_billing_snapshot(self)
+
     def read(self):
         return CounterSnapshot(
             *self.read_values(f"{BASE}.{suffix}" for suffix in SUFFIXES),
