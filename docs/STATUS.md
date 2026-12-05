@@ -20,12 +20,12 @@
   - [x] M2.1b: Extended 29-counter snapshot and sheet allocation (27/27 tests and live counter verification passed)
   - [x] M2.1c: Sheet-aware session persistence and simulator (34/34 tests and duplex persistence passed)
   - [x] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards (38/38 tests and HTTP acceptance passed)
-- [ ] M3: Pricing engine and Hungarian dashboard
+- [x] M3: Pricing engine and Hungarian dashboard (mock mode accepted)
   - [x] M3.1: Pricing engine, quote and persistent checkout (48/48 tests and HTTP checkout passed)
   - [x] M3.2: Hungarian operator dashboard and per-session editable rates (48/48 tests, browser lifecycle and 80 mm print preview passed)
-  - [ ] M3.2a: Automatic quote validation and enhanced thermal slip (implemented; acceptance pending)
+  - [x] M3.2a: Automatic quote validation and enhanced thermal slip (48/48 tests and operator acceptance passed)
 - [ ] M4: History, statistics and CSV export
-  - [ ] M4.1: Persistent tariff settings and completed-session reprint
+  - [ ] M4.1: Persistent tariff settings and completed-session reprint (implemented; acceptance pending)
   - [ ] M4.2: History, statistics and export
 - [ ] M4.3: Dedicated 80 mm thermal printer integration and physical acceptance
 - [ ] M5: Live read-only printer integration
@@ -80,3 +80,7 @@ Version 0.5.0 serves a self-contained responsive Hungarian dashboard with start/
 ## Dashboard refinements (M3.2a)
 
 Operator accepted v0.5.0 dashboard, simulated print/copy lifecycle, 2300 HUF normal total, 1955 HUF student checkout, and browser print preview. Requested removal of manual quote button and more polished thermal output. v0.5.1 automatically requests a server quote 300 ms after entering review or changing quantities, rates, student flag, or correction reason. Revision checks discard stale asynchronous responses; completion stays disabled until the current inputs pass server validation. Transient network/server failures are retried; invalid prices/quantities require operator correction. The 80 mm browser slip uses a typographic CELLNET wordmark, itemized quantity/unit price, separators, prominent boxed total, discount percentage, local timestamp, short session ID, and thank-you footer. This is not an official logo or fiscal receipt; test label retained. No direct thermal connection/cutter or reprint history yet. Acceptance: 48 regression tests, verify v0.5.1, check automatic recalculation and print preview in browser, including an invalid input case. Physical print acceptance pending.
+
+## Persistent tariff settings and history (M4.1)
+
+Version 0.6.0 adds Pult / Előzmények / Árlista navigation, larger primary controls and clearer counter emphasis. SQLite settings table persists the eight default tariffs; PUT /api/pricing/defaults validates and merges rate updates transactionally. Session quotes use saved defaults plus explicit overrides. Existing completed checkout JSON stays immutable. GET /api/sessions/completed and GET /api/sessions/completed/{id} retrieve only completed mock-source records with stored checkout data. History supports pagination and browser reprinting using saved data, including after reload. Existing test records are retained and labeled TESZT. Price changes do not alter open review inputs or historical totals; a new review loads current cached defaults. Color duplex rates remain unset unless configured. Acceptance: 53 tests, verify persistent settings after reopening database, browse and reprint an existing test record, verify a newly simulated session uses edited defaults. No statistics/export, real billing, authentication or direct thermal output yet. Keep on trusted internal network.
