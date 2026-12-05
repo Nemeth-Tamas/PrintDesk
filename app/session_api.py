@@ -1,10 +1,16 @@
 """Mock-only HTTP session lifecycle until real hardware calibration."""
 from dataclasses import asdict
 from datetime import date
+import csv
+import io
+import sqlite3
+import tempfile
+from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Header, Depends
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.printer.backend import MockPrinter
@@ -31,6 +37,26 @@ class Simulation(BaseModel):
     service: Literal["printing", "copying"] = "printing"
 
 
+class ServiceItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: str
+    name: str = Field(default="", max_length=120)
+    quantity: int = Field(ge=1, le=100000)
+    rate: int | None = Field(default=None, ge=0, le=1000000)
+
+
+class CustomerOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(min_length=1, max_length=100)
+    discounts: dict[str, int] = Field(default_factory=dict)
+    note: str = Field(default="", max_length=500)
+
+
+class VoidOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class CheckoutOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     quantities: dict[str, int] | None = None
@@ -38,6 +64,8 @@ class CheckoutOptions(BaseModel):
     student: bool = False
     custom_discounts: dict[str, int] | None = None
     reason: str = Field(default="", max_length=500)
+    customer_id: str | None = Field(default=None, max_length=64)
+    items: list[ServiceItem] = Field(default_factory=list, max_length=50)
 
 
 class CompleteOptions(CheckoutOptions):
@@ -97,6 +125,36 @@ def session_router(printer, backend, db_path):
     def start():
         return call(engine.start)
 
+    @router.post("/sessions/service", status_code=201, dependencies=[Depends(mutation_guard)])
+    def service_start():
+        return call(engine.start_service)
+
+    @router.get("/services")
+    def services():
+        mock_only()
+        return {"catalog": call(engine.catalog)}
+
+    @router.put("/services", dependencies=[Depends(mutation_guard)])
+    def update_services(options: TariffSettings):
+        return {"catalog": call(engine.set_catalog, options.rates)}
+
+    @router.get("/customers")
+    def customers():
+        mock_only()
+        return {"customers": call(engine.customers)}
+
+    @router.post("/customers", status_code=201, dependencies=[Depends(mutation_guard)])
+    def create_customer(options: CustomerOptions):
+        return call(engine.save_customer, **options.model_dump())
+
+    @router.put("/customers/{customer_id}", dependencies=[Depends(mutation_guard)])
+    def update_customer(customer_id: str, options: CustomerOptions):
+        return call(engine.save_customer, customer_id=customer_id, **options.model_dump())
+
+    @router.post("/customers/{customer_id}/archive", dependencies=[Depends(mutation_guard)])
+    def archive_customer(customer_id: str):
+        return call(engine.archive_customer, customer_id)
+
     @router.post("/sessions/{session_id}/observe", dependencies=[Depends(mutation_guard)])
     def observe(session_id: str):
         return call(engine.observe, session_id)
@@ -151,6 +209,46 @@ def session_router(printer, backend, db_path):
         if row is None:
             raise HTTPException(404, "Completed session not found")
         return row
+
+    @router.post("/sessions/completed/{session_id}/void", dependencies=[Depends(mutation_guard)])
+    def void(session_id: str, options: VoidOptions):
+        return call(engine.void_checkout, session_id, options.reason)
+
+    @router.get("/admin/export.csv")
+    def export_csv():
+        mock_only()
+        output = io.StringIO()
+        writer = csv.writer(output, delimiter=";")
+        writer.writerow(["Azonosító", "Időpont (UTC)", "Típus", "Állapot",
+                         "Lap", "Szolgáltatások (Ft)", "Kedvezmény (Ft)", "Összeg (Ft)"])
+        # One snapshot, no customer PII or spreadsheet formula inputs.
+        with engine._transaction() as db:
+            rows = db.execute("SELECT id,updated_at,kind,checkout FROM sessions "
+                              "WHERE state='completed' AND checkout IS NOT NULL AND source_id LIKE 'mock:%' "
+                              "ORDER BY updated_at,id")
+            import json
+            for row in rows:
+                c = json.loads(row["checkout"])
+                writer.writerow([row["id"], row["updated_at"], row["kind"],
+                    "void" if engine._void(db,row["id"]) else "completed",
+                    sum(c["quantities"].values()), c.get("service_subtotal",0),
+                    c["discount_amount"], c["total"]])
+        return Response(output.getvalue().encode("utf-8-sig"), media_type="text/csv",
+                        headers={"Content-Disposition": "attachment; filename=printdesk-test.csv",
+                                 "Cache-Control":"no-store"})
+
+    @router.get("/admin/backup")
+    def backup():
+        mock_only()
+        # SQLite online backup includes committed state even if the source uses WAL.
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "printdesk.db"
+            with sqlite3.connect(engine.path) as source, sqlite3.connect(target) as destination:
+                source.backup(destination)
+            data = target.read_bytes()
+        return Response(data, media_type="application/vnd.sqlite3",
+                        headers={"Content-Disposition": "attachment; filename=printdesk-backup.db",
+                                 "Cache-Control":"no-store"})
 
     @router.post("/sessions/{session_id}/quote", dependencies=[Depends(mutation_guard)])
     def preview(session_id: str, options: CheckoutOptions):
