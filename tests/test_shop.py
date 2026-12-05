@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from app.pricing import PricingError
 from app.printer.backend import MockPrinter
-from app.printer.health import SUPPLY, parse_walk, supply_rows, hardware_health
+from app.printer.health import SUPPLY, ALERT, parse_walk, supply_rows, hardware_health, alert_rows
 from app.printer.snmp import PrinterError
 from app.sessions import SessionEngine, SessionConflict
 
@@ -35,6 +35,11 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(stats["physical_sheets"], 0)
         self.assertEqual(stats["missing_measurements"], 0)
 
+    def test_scanning_free_default_and_override(self):
+        sid = self.engine.start_service()["id"]
+        self.assertEqual(self.engine.preview(sid,items=[dict(kind="scan",quantity=2)])["total"],0)
+        self.assertEqual(self.engine.preview(sid,items=[dict(kind="scan",quantity=2,rate=100)])["total"],200)
+
     def test_service_catalog_persistence_and_mixed_checkout(self):
         self.engine.set_catalog({"scan": 100, "binding": 500})
         self.assertEqual(self.reopen().catalog()["scan"]["rate"], 100)
@@ -51,7 +56,7 @@ class ShopTests(unittest.TestCase):
 
     def test_invalid_service_does_not_finish(self):
         sid = self.engine.start_service()["id"]
-        for item in (dict(kind="scan",quantity=1), dict(kind="custom",name="",quantity=1,rate=10),
+        for item in (dict(kind="binding",quantity=1), dict(kind="custom",name="",quantity=1,rate=10),
                      dict(kind="scan",quantity=0,rate=10), dict(kind="scan",quantity=1,rate=-1)):
             with self.assertRaises(PricingError):
                 self.engine.complete(sid, items=[item])
@@ -130,6 +135,39 @@ class PrinterHealthTests(unittest.TestCase):
         self.assertEqual(rows[0]["percent"],42)
         self.assertIsNone(rows[1]["percent"])
         self.assertEqual(rows[1]["class"],4)
+
+    def test_wrapped_hex_hungarian_supply(self):
+        name = "Enciánkék festék"
+        hexbytes = (name + "\x00").encode().hex(" ").upper()
+        chunks = hexbytes.split()
+        output = f"{SUPPLY}.6.1.7 = Hex-STRING: " + " ".join(chunks[:8]) + "\n  " + " ".join(chunks[8:])
+        rows = parse_walk(output, SUPPLY)
+        self.assertEqual(rows["6.1.7"],name)
+        rows.update({"8.1.7":15000,"9.1.7":3600})
+        supply = supply_rows(rows)[0]
+        self.assertEqual(supply["label"],"Cián toner")
+        self.assertEqual(supply["percent"],24)
+        self.assertTrue(supply["low_estimate"])
+        self.assertIn("106R03748",supply["reference_parts"])
+
+    def test_non_numeric_supply_is_not_fake_percent(self):
+        rows = {"6.1.8":"Hulladékkazetta","4.1.8":4,"9.1.8":-3,"8.1.8":30000}
+        item = supply_rows(rows)[0]
+        self.assertIsNone(item["percent"])
+        self.assertEqual(item["level_state"],"some_space")
+        self.assertEqual(item["slot"],"R5")
+        self.assertFalse(item["low_estimate"])
+
+    def test_alert_parsing(self):
+        output = "\n".join([f"{ALERT}.2.1.42 = INTEGER: 4",
+                           f"{ALERT}.4.1.42 = INTEGER: 11",
+                           f"{ALERT}.5.1.42 = INTEGER: 7",
+                           f"{ALERT}.7.1.42 = INTEGER: 1104",
+                           f'{ALERT}.8.1.42 = STRING: "Toner low"'])
+        alert = alert_rows(parse_walk(output, ALERT))[0]
+        self.assertEqual(alert["group_index"],7)
+        self.assertEqual(alert["code"],1104)
+        self.assertEqual(alert["description"],"Toner low")
 
     def test_unavailable_physical_printer(self):
         with patch("app.printer.health.SNMPPrinter.from_env",side_effect=PrinterError("offline")):
