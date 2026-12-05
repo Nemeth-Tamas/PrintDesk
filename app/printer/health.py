@@ -34,7 +34,7 @@ def parse_walk(output, prefix):
                 continue
         elif kind == "Hex-STRING":
             try:
-                value = bytes.fromhex(value).decode("utf-8", errors="replace").rstrip("\\x00 ").strip()
+                value = bytes.fromhex(value).decode("utf-8", errors="replace").rstrip("\x00 ").strip()
             except ValueError:
                 continue
         else:
@@ -132,7 +132,7 @@ def walk(printer, oid):
                            env={**os.environ,"LC_ALL":"C"})
     except (OSError, subprocess.TimeoutExpired):
         raise PrinterError("Diagnostic request timed out") from None
-    if p.returncode:
+    if p.returncode or "No Such Object" in p.stdout or "No Such Instance" in p.stdout:
         raise PrinterError("Diagnostic request failed")
     return parse_walk(p.stdout, oid)
 
