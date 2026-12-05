@@ -14,6 +14,7 @@ class PricingTests(unittest.TestCase):
         self.path = Path(tmp.name) / "sessions.db"
         self.printer = MockPrinter()
         self.engine = SessionEngine(self.path, self.printer, "test", sheet_aware=True)
+        self.engine.set_tiers([])  # isolate baseline tariff tests from volume policy
         self.sid = self.engine.start()["id"]
 
     def review(self):
