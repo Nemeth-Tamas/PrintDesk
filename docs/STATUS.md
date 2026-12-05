@@ -30,7 +30,8 @@
   - [x] M4.2b: Stable polling and clear custom discount controls (v0.7.2; operator accepted)
   - [ ] M4.2a: CSV export (implemented in M4.4); extended reporting and operator shortcuts pending
 - [ ] M4.3: Dedicated 80 mm thermal printer integration and physical acceptance
-- [ ] M4.4: Optional service checkout, customer profiles, printer diagnostics and administration (v0.8.0; acceptance pending)
+- [ ] M4.4: Optional service checkout, customer profiles, printer diagnostics and administration (v0.8.0; operator reviewed printer page, full regression/HTTP acceptance pending)
+  - [ ] M4.4a: Printer diagnostics dashboard and local-only workflow refinements (v0.8.1; acceptance pending)
 - [ ] M5: Live read-only printer integration
 - [ ] M6: Physical printing acceptance tests
 
@@ -109,3 +110,9 @@ Administration: consistent SQLite online backup download, semicolon-delimited UT
 Printer diagnostics page calls physical SNMP independently of billing mock backend, using read-only counters and standard Printer-MIB supply and host-resources status walks. Reports raw levels and percentages only when valid maximum/level pairs exist; unknown/unsupported readings are flagged. Values and device-specific semantics need verification on actual hardware. Refresh is manual; no background device-wide consumption tracking. No SNMP writes or physical print requests.
 
 Acceptance: 73 unit tests expected (63 regression + 10 shop/health tests); run tests/check_http_shop.py explicitly inside deployed container. It creates a synthetic customer and completed service-only transaction, verifies and voids transaction, archives customer, checks backup/CSV, queries real Xerox read-only and verifies dashboard markers. Existing transactions remain unchanged. Browser acceptance and live supplies verification pending. Automatic thermal output remains pending printer make/model and transport; live billing disabled until physical calibration.
+
+## Local-only workflow and printer dashboard (M4.4a, v0.8.1)
+
+Operator explicitly requests no authentication or HTTPS for the trusted internal deployment, no scheduled backups, no inventory/profitability features, optional customer profiles, manually entered scanning and no service discounts. Keep authentication unset; the dormant optional implementation is retained, no login shown. Do not expose the HTTP service outside trusted LAN/VPN; local DNS name alone is not an access boundary. Intended address nyomtat.ntsexp.local:8095 via local DNS A record to echo1 192.168.2.3; no DNS or reverse-proxy changes performed. Bare hostname without port needs an existing or configured local HTTP reverse proxy on port 80. Manual backups/CSV remain available. Scanning defaults to 0 HUF if no saved override, per-transaction override remains; other service prices unchanged.
+
+Xerox C7025 screenshots confirmed live SNMP supply levels: K 63% / 13860, C 24% / 3600 (web interface Reorder), M 33% / 4950, Y 59% / 8850; black drum 88% / 96096, three color drums 61% / 53070 each; waste cartridge R5, belt R6, roller R7 and fuser R8 reported OK in web interface. Net-SNMP Hex-STRING descriptions are decoded as UTF-8 including wrapped lines. UI groups toner, drums, maintenance and other supplies with CMYK indicators, percentages, estimated remaining pages, expandable raw SNMP and reference part numbers from the screenshots. Reference numbers are not live installed-part IDs; installed dates and exact color drum R2/R3/R4 mapping are not inferred. -3 supply level is rendered as some remaining supply/space, not a measured percent or definitive OK. Local low-level threshold is 25% and explicitly labeled separately from actual Printer-MIB alert rows. Actual alert table read and supply linkage are best effort; confirm against Xerox web interface. Read-only queries, no physical print, no state writes. 77 cumulative tests expected; prior M4.4 test log not yet supplied. Full server/browser acceptance pending.
