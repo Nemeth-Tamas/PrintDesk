@@ -54,6 +54,20 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 .supply{padding:10px 0;border-bottom:1px solid var(--border)}
 .supply progress{width:100%;accent-color:var(--accent)}
 @media(max-width:600px){.extra-row{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-grid{grid-template-columns:1fr}}
+.printer-section{margin-top:26px}.printer-section h2{margin-bottom:12px}
+.supply-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.supply-card{background:#111923;border:1px solid var(--border);border-radius:12px;padding:15px;min-width:0}
+.supply-card.low{border-color:#b67d35}.supply-title{display:flex;align-items:center;gap:8px;font-weight:650;font-size:15px}
+.supply-letter{border-radius:6px;min-width:29px;height:29px;display:grid;place-items:center;font-weight:800;font-size:17px}
+.supply-value{font-size:29px;font-weight:750;margin:15px 0 6px;font-variant-numeric:tabular-nums}
+.supply-track{height:10px;background:#344153;border-radius:20px;overflow:hidden;margin:8px 0 10px}
+.supply-fill{height:100%;border-radius:20px;min-width:0}
+.supply-detail{font-size:12px;color:var(--muted);line-height:1.55}.supply-detail summary{margin-top:10px;font-size:12px}
+.supply-detail p{overflow-wrap:anywhere;margin:6px 0}
+.printer-alerts{margin-top:16px}.printer-alerts:empty{display:none}.printer-alerts .warning{margin:8px 0}
+.supply-maintenance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:850px){.supply-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:450px){.supply-maintenance{grid-template-columns:1fr}.supply-card{padding:10px}.supply-value{font-size:24px}}
 @media print{
   :root{color-scheme:light}body{background:#fff;color:#000;margin:0}
   main{display:none!important}#receipt{display:block!important;width:72mm;max-width:100%;margin:0 auto;padding:1mm;font:11px Arial,sans-serif;color:#000}
@@ -79,7 +93,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 </head>
 <body>
 <main>
-<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v0.8.0</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
+<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v0.8.1</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
 <nav aria-label="Navigáció"><button id="navDesk" aria-current="page">Pult</button><button id="navHistory">Előzmények</button><button id="navSettings">Árlista</button><button id="navStats">Statisztika</button><button id="navCustomers">Ügyfelek</button><button id="navPrinter">Nyomtató</button><button id="navAdmin">Adminisztráció</button></nav>
 <p id="status" role="status" class="muted">Betöltés…</p>
 <div id="error" class="warning" role="alert" hidden></div>
@@ -130,7 +144,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 </section>
 <section id="printerView" class="panel" hidden>
 <div class="row"><div><h2>Xerox VersaLink C7025</h2><small>Fizikai nyomtató · csak olvasás · nem szimulált adatok</small></div><button id="reloadPrinter">Frissítés</button></div>
-<p id="printerStatus" class="muted"></p><div class="metrics" id="printerMetrics"></div><h2 style="margin-top:24px">Kellékanyagok</h2><div id="printerSupplies"></div><p id="printerWarnings" class="muted"></p>
+<p id="printerStatus" class="muted"></p><div class="metrics" id="printerMetrics"></div><div id="printerAlerts" class="printer-alerts"></div><div id="printerSupplies"></div><p id="printerWarnings" class="muted"></p><p class="muted">A szintek a nyomtató becslései. Az alkatrészszámok referenciaadatok, nem az aktuálisan beszerelt alkatrész élő azonosítói.</p>
 </section>
 <section id="adminView" class="panel" hidden>
 <h2>Adminisztráció</h2><p id="authStatus" class="warning"></p>
@@ -364,7 +378,7 @@ async function switchView(next){
  if(next==="stats"){ $("statsDay").value=localDay();await loadStats() }
  if(next==="customers")await loadCustomerPage();
  if(next==="printer")await loadPrinter();
- if(next==="admin")setText("authStatus",authEnabled?"Jelszavas védelem aktív. Használj HTTPS-t.":"Jelszavas védelem nincs beállítva. Kizárólag belső tesztüzem; valós ügyféladatokat ne tárolj.");
+ if(next==="admin")setText("authStatus",authEnabled?"Jelszavas védelem aktív.":"Helyi hálózati használat · bejelentkezés nélkül.");
 }
 function buildSettings(){
  $("settingsRows").replaceChildren();
@@ -534,15 +548,52 @@ $("saveCustomer").onclick=()=>run(async()=>{
  for(const g of Object.keys(groups)){const el=$("cust_"+g);if(!el.checkValidity())throw Error("Érvénytelen kedvezmény.");if(el.value!=="")discounts[g]=Number(el.value)}
  await api("/customers"+(editingCustomer?"/"+editingCustomer:""),editingCustomer?"PUT":"POST",{name,note,discounts});hide("customerEditor",true);await loadCustomerPage();
 });
+const supplyColors={black:"#a1a1aa",cyan:"#06b6d4",magenta:"#ec4899",yellow:"#eab308"};
+const supplyLetters={black:"K",cyan:"C",magenta:"M",yellow:"Y"};
+const formatNumber=n=>new Intl.NumberFormat("hu-HU").format(n);
+function supplyCard(item){
+ const card=node("div");card.className="supply-card"+(item.low_estimate||item.alerts?.length?" low":"");
+ const title=node("div");title.className="supply-title";
+ if(item.color&&item.group==="toner"){
+  const letter=node("span",supplyLetters[item.color]||"");letter.className="supply-letter";
+  letter.style.background=supplyColors[item.color]||"#51d5b3";letter.style.color="#111923";title.append(letter);
+ }
+ title.append(node("span",item.label+(item.slot&&item.group!=="toner"?" ("+item.slot+")":"")));card.append(title);
+ const measured=item.percent!==null;
+ const state=item.level_state==="some_space"?"Van szabad kapacitás":item.level_state==="some_remaining"?"Van még kapacitás":"Ismeretlen";
+ const value=node("div",measured?formatNumber(item.percent)+"%":state);value.className="supply-value";if(!measured)value.style.fontSize="17px";card.append(value);
+ if(measured){
+  const track=node("div"),fill=node("div");track.className="supply-track";fill.className="supply-fill";
+  fill.style.width=item.percent+"%";fill.style.background=item.group==="toner"?(supplyColors[item.color]||"#51d5b3"):"#51d5b3";track.append(fill);card.append(track);
+  const pageBased=[7,8].includes(item.unit)||["toner","drum"].includes(item.group);
+  const label=item.class===4?"Szabad kapacitás: ":pageBased?"Becsült hátralévő oldalak: ":"Jelentett szint: ";
+  const detail=node("div",label+formatNumber(item.level)+" / "+formatNumber(item.maximum));detail.className="supply-detail";card.append(detail);
+ }
+ if(item.alerts?.length){const w=node("p","Nyomtató jelzése: "+item.alerts.map(a=>a.description||"Kód "+a.code).join(" · "));w.className="warning";card.append(w)}
+ else if(item.low_estimate){const w=node("small","Alacsony szint · helyi 25%-os küszöb");w.style.color="#f2bc72";card.append(w)}
+ const details=node("details");details.className="supply-detail";details.append(node("summary","Részletek"));
+ if(item.reference_parts?.length)details.append(node("p","Referencia cikkszám: "+item.reference_parts.join(" / ")));
+ details.append(node("p","SNMP: "+item.name),node("p","Szint: "+(item.level??"—")+" · Kapacitás: "+(item.maximum??"—")+" · Egységkód: "+(item.unit??"—")));
+ card.append(details);return card;
+}
 async function loadPrinter(){
  setText("printerStatus","Fizikai nyomtató lekérdezése…");const h=await api("/printer/health");
  const statuses={1:"Egyéb",2:"Ismeretlen",3:"Üresjárat",4:"Nyomtatás",5:"Bemelegítés"};
- setText("printerStatus",(h.online?"Elérhető":"Nem elérhető")+" · "+new Date(h.timestamp).toLocaleString("hu-HU")+" · "+h.statuses.map(s=>statuses[s.code]||("Állapot "+s.code)).join(", "));
- $("printerMetrics").replaceChildren();if(h.counters)for(const [label,value] of [["Összes nyomtatott oldal",h.counters.total],["Fekete-fehér",h.counters.bw],["Színes",h.counters.color],["A4-egyenérték",h.counters.a4_equivalent]]){const el=node("div");el.className="metric";el.append(node("small",label),node("strong",String(value)));$("printerMetrics").append(el)}
+ setText("printerStatus",(h.online?"● Elérhető":"○ Nem elérhető")+" · "+new Date(h.timestamp).toLocaleString("hu-HU",{timeZone:"Europe/Budapest"})+(h.statuses.length?" · "+h.statuses.map(s=>statuses[s.code]||("Állapot "+s.code)).join(", "):""));
+ $("printerMetrics").replaceChildren();if(h.counters)for(const [label,value] of [["Összes nyomtatott oldal",h.counters.total],["Fekete-fehér",h.counters.bw],["Színes",h.counters.color],["A4-egyenérték",h.counters.a4_equivalent]]){const el=node("div");el.className="metric";el.append(node("small",label),node("strong",formatNumber(value)));$("printerMetrics").append(el)}
+ $("printerAlerts").replaceChildren();
+ for(const a of h.alerts||[]){const el=node("div",("Nyomtató jelzése: "+(a.description||"Kód "+a.code)));el.className="warning";$("printerAlerts").append(el)}
+ if(!h.alerts_available){$("printerAlerts").append(node("small","A nyomtató riasztási táblája nem elérhető."))}
  $("printerSupplies").replaceChildren();if(!h.supplies.length)$("printerSupplies").append(node("p","Nincs kellékanyag-adat."));
- for(const item of h.supplies){const box=node("div");box.className="supply";const title=node("div");title.className="row";title.append(node("strong",item.name),node("span",item.percent===null?"Ismeretlen":item.percent+"%"));box.append(title);
-  if(item.percent!==null){const p=node("progress");p.max=100;p.value=item.percent;box.append(p)}
-  box.append(node("small","Jelentett szint: "+(item.level??"—")+" / "+(item.maximum??"—")+(item.class===4?" · gyűjtőtartály (szabad kapacitás)":"")));$("printerSupplies").append(box)}
+ const colors=["black","cyan","magenta","yellow"];
+ for(const [group,heading] of [["toner","Festékkazetták"],["drum","Dobkazetták"],["maintenance","Karbantartási egységek"],["other","Egyéb kellékanyagok"]]){
+  const items=h.supplies.filter(item=>(item.group||"other")===group);if(!items.length)continue;
+  if(group==="toner"||group==="drum")items.sort((a,b)=>(colors.indexOf(a.color)+4)%4-(colors.indexOf(b.color)+4)%4);
+  if(group==="maintenance")items.sort((a,b)=>(a.slot||"").localeCompare(b.slot||""));
+  const section=node("section");section.className="printer-section";section.append(node("h2",heading));
+  const grid=node("div");grid.className=group==="toner"||group==="drum"?"supply-grid":"supply-maintenance";
+  for(const item of items)grid.append(supplyCard(item));section.append(grid);$("printerSupplies").append(section);
+ }
  setText("printerWarnings",h.warnings.join(" · "));
 }
 $("navCustomers").onclick=()=>run(()=>switchView("customers"));
