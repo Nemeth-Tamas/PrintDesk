@@ -36,6 +36,7 @@ class CheckoutOptions(BaseModel):
     quantities: dict[str, int] | None = None
     rates: dict[str, int | None] | None = None
     student: bool = False
+    custom_discounts: dict[str, int] | None = None
     reason: str = Field(default="", max_length=500)
 
 
@@ -45,13 +46,14 @@ class CompleteOptions(CheckoutOptions):
 
 class VolumeTier(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    group: Literal["a4_bw", "a4_color", "a3_bw", "a3_color"]
     min_sheets: int
-    percent: int
+    off_huf: int
 
 
 class VolumeSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    tiers: list[VolumeTier] = Field(max_length=30)
+    tiers: list[VolumeTier] = Field(max_length=60)
 
 
 class TariffSettings(BaseModel):
@@ -119,7 +121,7 @@ def session_router(printer, backend, db_path):
     @router.get("/pricing/volume")
     def volume_settings():
         mock_only()
-        return {"tiers": call(engine.tiers), "policy": "best_discount"}
+        return {"tiers": call(engine.tiers), "policy": "per_group_unit_huf"}
 
     @router.put("/pricing/volume", dependencies=[Depends(mutation_guard)])
     def update_volume(options: VolumeSettings):
