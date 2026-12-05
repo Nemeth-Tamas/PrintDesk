@@ -1,4 +1,8 @@
 import os
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from datetime import date
 import base64
 import binascii
 import hmac
@@ -13,8 +17,9 @@ from app.printer.backend import create_printer
 from app.session_api import session_router
 from app.printer.snmp import PrinterError
 from app.printer.health import hardware_health
+from app.printer.meter import PhysicalMeter
 
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 printer = create_printer()
 AUTH_USER = os.getenv("PRINTDESK_AUTH_USER", "")
 AUTH_PASSWORD = os.getenv("PRINTDESK_AUTH_PASSWORD", "")
@@ -23,12 +28,42 @@ if bool(AUTH_USER) != bool(AUTH_PASSWORD):
 if AUTH_USER and (":" in AUTH_USER or len(AUTH_PASSWORD) < 12):
     raise RuntimeError("Invalid PrintDesk authentication settings")
 
+DB_PATH = os.getenv("PRINTDESK_DB", "/data/sessions.db")
+METER_INTERVAL = int(os.getenv("PRINTDESK_METER_INTERVAL", "60"))
+if not 15 <= METER_INTERVAL <= 3600:
+    raise RuntimeError("Invalid physical meter interval")
+METER_SOURCE = os.getenv("PRINTER_HOST", "unconfigured") + ":" + os.getenv("PRINTER_PORT", "161")
+meter = PhysicalMeter(DB_PATH, METER_SOURCE, METER_INTERVAL)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    stop = asyncio.Event()
+    async def monitor():
+        while not stop.is_set():
+            try:
+                await asyncio.to_thread(meter.sample)
+            except Exception:
+                logging.getLogger("printdesk.meter").exception("Physical meter sample failed")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=METER_INTERVAL)
+            except asyncio.TimeoutError:
+                pass
+    task = asyncio.create_task(monitor())
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="CELLNET PrintDesk",
     version=VERSION,
 )
 app.include_router(session_router(printer, os.getenv("PRINTER_BACKEND", "mock"),
-                                  os.getenv("PRINTDESK_DB", "/data/sessions.db")))
+                                  DB_PATH))
 
 
 @app.middleware("http")
@@ -74,6 +109,11 @@ def printer_counters():
         "backend": os.getenv("PRINTER_BACKEND", "mock"),
         "counters": asdict(snapshot),
     }
+
+
+@app.get("/api/printer/consumption")
+def physical_consumption(day: date | None = None):
+    return meter.report(day.isoformat() if day else None)
 
 
 @app.get("/api/printer/health")
