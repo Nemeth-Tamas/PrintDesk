@@ -50,8 +50,10 @@ class PhysicalMeter:
         with closing(sqlite3.connect(self.path, timeout=15)) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS meter_state (
                 source TEXT PRIMARY KEY, baseline TEXT, last_success TEXT,
-                last_attempt TEXT, error TEXT, resets INTEGER NOT NULL DEFAULT 0
+                last_attempt TEXT, error TEXT, resets INTEGER NOT NULL DEFAULT 0, first_seen TEXT
             )""")
+            if "first_seen" not in {r[1] for r in db.execute("PRAGMA table_info(meter_state)")}:
+                db.execute("ALTER TABLE meter_state ADD COLUMN first_seen TEXT")
             db.execute("""CREATE TABLE IF NOT EXISTS meter_intervals (
                 source TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL,
                 day TEXT, gap INTEGER NOT NULL,
@@ -93,11 +95,11 @@ class PhysicalMeter:
                             (self.source,start,stamp,day,int(elapsed>2.5*self.interval),
                              *(values[k] for k in METRICS)))
             db.execute("""INSERT INTO meter_state
-                (source,baseline,last_success,last_attempt,error,resets) VALUES (?,?,?,?,NULL,?)
+                (source,baseline,last_success,last_attempt,error,resets,first_seen) VALUES (?,?,?,?,NULL,?,?)
                 ON CONFLICT(source) DO UPDATE SET baseline=excluded.baseline,
                 last_success=excluded.last_success,last_attempt=excluded.last_attempt,
-                error=NULL,resets=excluded.resets""",
-                (self.source,encode(snapshot),stamp,stamp,resets))
+                error=NULL,resets=excluded.resets,first_seen=COALESCE(meter_state.first_seen,excluded.first_seen)""",
+                (self.source,encode(snapshot),stamp,stamp,resets,stamp))
 
     def fail(self, reason):
         with closing(sqlite3.connect(self.path, timeout=15)) as db, db:
@@ -115,7 +117,7 @@ class PhysicalMeter:
         with closing(sqlite3.connect(self.path, timeout=15)) as db:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN")
-            row = db.execute("SELECT last_success,last_attempt,error,resets FROM meter_state WHERE source=?",
+            row = db.execute("SELECT last_success,last_attempt,error,resets,first_seen FROM meter_state WHERE source=?",
                              (self.source,)).fetchone()
             columns = ",".join("COALESCE(SUM("+k+"),0) AS "+k for k in METRICS)
             condition, params = (" AND day=?", (self.source,day)) if day else ("",(self.source,))
