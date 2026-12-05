@@ -32,6 +32,18 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 #historyTable{overflow-x:auto}.panel h2{letter-spacing:-.3px}button:hover:not(:disabled){filter:brightness(1.13)}
 @media(max-width:600px){main{padding:12px}#idle{padding:18px}nav button{padding:9px 10px}#historyTable{overflow-x:auto}}
 .estimate{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:16px;margin-top:12px}.estimate .total{font-size:38px}.stats-grid{margin-top:20px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.stats-grid .metric strong{font-size:25px}hr{border:0;border-top:1px solid var(--border);margin:28px 0}
+.custom-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.custom-card{background:#111923;border:1px solid var(--border);border-radius:10px;padding:12px;min-width:0}
+.custom-card label{display:block;font-size:14px;font-weight:650;margin-bottom:8px}
+.discount-input{display:flex;align-items:center;gap:8px;font-size:14px;white-space:nowrap}
+.discount-input strong{font-size:23px;color:var(--accent)}
+.discount-input input{max-width:100px!important}
+.custom-preview{display:block;margin-top:8px;line-height:1.4;min-height:2.8em;font-size:13px;font-variant-numeric:tabular-nums;color:var(--accent)}
+#discountDetail{min-height:1.5em;overflow-wrap:anywhere}
+#quoteStatus,#estimateNote{display:block;min-height:1.5em}
+#total.pending{opacity:.55}
+#status{min-height:1.5em}
+@media(max-width:600px){.custom-grid{grid-template-columns:1fr}}
 @media print{
   :root{color-scheme:light}body{background:#fff;color:#000;margin:0}
   main{display:none!important}#receipt{display:block!important;width:72mm;max-width:100%;margin:0 auto;padding:1mm;font:11px Arial,sans-serif;color:#000}
@@ -57,7 +69,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 </head>
 <body>
 <main>
-<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v0.7.1</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
+<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v0.7.2</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
 <nav aria-label="Navigáció"><button id="navDesk" aria-current="page">Pult</button><button id="navHistory">Előzmények</button><button id="navSettings">Árlista</button><button id="navStats">Statisztika</button></nav>
 <p id="status" role="status" class="muted">Betöltés…</p>
 <div id="error" class="warning" role="alert" hidden></div>
@@ -75,7 +87,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 <div id="manualWarning" class="warning" hidden>Az automatikus besorolás nem egyértelmű. Ellenőrizd és add meg mind a nyolc mennyiséget, majd írd le az eltérés okát.</div>
 <table><thead><tr><th>Típus</th><th>Lap</th><th>Ft/lap</th><th>Összeg</th></tr></thead><tbody id="priceRows"></tbody></table>
 <p><label><input id="student" type="checkbox"> Diákkedvezmény (15%)</label></p>
-<details id="customPanel"><summary>Egyedi / törzsvásárlói kedvezmény</summary><p class="muted">Ft/lap engedmény az alapárból, az automatikus mennyiségi kedvezmény helyett. Üres mező: automatikus; 0: nincs mennyiségi engedmény. A diákkedvezmény, ha nagyobb, továbbra is érvényes.</p><div class="sim-grid" id="customFields"></div></details><p id="discountDetail" class="muted"></p><label for="reason">Korrekció oka / megjegyzés (ha szükséges)</label><input id="reason" type="text" maxlength="500" placeholder="Pl. hibás nyomat">
+<details id="customPanel"><summary>Egyedi / törzsvásárlói kedvezmény</summary><p class="muted">Add meg, hány Ft-tal legyen olcsóbb egy lap.</p><div class="custom-grid" id="customFields"></div><small>Üres = automatikus · 0 = nincs mennyiségi kedvezmény · A nagyobb diákkedvezmény érvényes.</small></details><p id="discountDetail" class="muted"></p><label for="reason">Korrekció oka / megjegyzés (ha szükséges)</label><input id="reason" type="text" maxlength="500" placeholder="Pl. hibás nyomat">
 <p class="muted" id="quoteStatus" role="status" aria-live="polite">Automatikus árkalkuláció…</p>
 <div class="row"><div><small>Fizetendő összeg</small><div class="total" id="total">—</div></div><small>Automatikus kalkuláció</small></div>
 <div class="actions"><button id="complete" class="primary" disabled>Elszámolás mentése</button></div>
@@ -107,10 +119,11 @@ const $=id=>document.getElementById(id);
 const labels={a4_bw_simplex:"A4 FF / egyoldalas",a4_bw_duplex:"A4 FF / kétoldalas",a4_color_simplex:"A4 színes / egyoldalas",a4_color_duplex:"A4 színes / kétoldalas",a3_bw_simplex:"A3 FF / egyoldalas",a3_bw_duplex:"A3 FF / kétoldalas",a3_color_simplex:"A3 színes / egyoldalas",a3_color_duplex:"A3 színes / kétoldalas"};
 const groups={a4_bw:"A4 fekete-fehér",a4_color:"A4 színes",a3_bw:"A3 fekete-fehér",a3_color:"A3 színes"};
 const keys=Object.keys(labels), money=n=>new Intl.NumberFormat("hu-HU").format(n)+" Ft";
-let defaults={}, session=null, sourceMatches=true, backend="", busy=false, reviewId=null, approved=null, completed=null, quoteTimer=null, quoteRevision=0, view="desk", historyOffset=0, historyPageSize=20, historyHasNext=false, tierSettings=[], activeStudentId=null;
-function hide(id,hidden){$(id).hidden=hidden}
+let defaults={}, session=null, sourceMatches=true, backend="", busy=false, reviewId=null, approved=null, completed=null, quoteTimer=null, quoteRevision=0, view="desk", historyOffset=0, historyPageSize=20, historyHasNext=false, tierSettings=[], activeStudentId=null, polling=false, actionRevision=0, pollFailed=false;
+function hide(id,hidden){if($(id).hidden!==hidden)$(id).hidden=hidden}
+function setText(id,value){const el=$(id),s=String(value);if(el.textContent!==s)el.textContent=s}
 function error(msg){$("error").textContent=msg;hide("error",!msg)}
-function status(msg){$("status").textContent=msg}
+function status(msg){setText("status",msg)}
 async function api(path,method="GET",body){
  const opts={method,cache:"no-store",headers:{"X-PrintDesk-Action":"1"}};
  if(body!==undefined){opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body)}
@@ -128,7 +141,7 @@ function buttons(){
 }
 async function run(fn){
  if(busy)return;
- busy=true;buttons();error("");
+ ++actionRevision;busy=true;buttons();error("");
  try{await fn()}catch(e){error(e.message||"Kapcsolati hiba");status("A művelet nem sikerült. Ellenőrizd az állapotot.")}
  finally{busy=false;buttons()}
 }
@@ -148,13 +161,13 @@ function detected(summary){
 }
 function invalidate(){
  clearTimeout(quoteTimer);const revision=++quoteRevision;
- approved=null;$("discountDetail").textContent="";$("total").textContent="—";$("quoteStatus").textContent="Árkalkuláció folyamatban…";buttons();
- for(const k of keys){const q=$("q_"+k),p=$("p_"+k);if(q&&p)$("l_"+k).textContent=q.value!==""&&p.value!==""&&q.checkValidity()&&p.checkValidity()?money(Number(q.value)*Number(p.value)):"—"}
+ approved=null;$("total").classList.add("pending");setText("quoteStatus","Árkalkuláció folyamatban…");updateCustomPreviews();buttons();
+
  quoteTimer=setTimeout(()=>calculateQuote(revision),300);
 }
 function buildReview(row){
  if(reviewId===row.id)return;
- reviewId=row.id;approved=null;
+ reviewId=row.id;approved=null;setText("total","—");setText("discountDetail","");
  const data=detected(row.sheet_summary);hide("manualWarning",!!data);
  $("priceRows").replaceChildren();
  for(const k of keys){
@@ -165,10 +178,30 @@ function buildReview(row){
  }
  $("customFields").replaceChildren();$("customPanel").open=false;
  for(const [g,label] of Object.entries(groups)){
-  const el=numberInput("custom_"+g,null,1000000),wrapper=node("label",label);
-  el.placeholder="Auto";el.addEventListener("input",invalidate);wrapper.append(el);$("customFields").append(wrapper);
+  const el=numberInput("custom_"+g,null,1000000),card=node("div"),title=node("label",label),line=node("div");
+  card.className="custom-card";title.htmlFor=el.id;line.className="discount-input";
+  el.placeholder="Auto";el.setAttribute("aria-label",label+" engedmény az alapárból, Ft/lap");
+  el.addEventListener("input",invalidate);line.append(node("strong","−"),el,node("span","Ft/lap engedmény"));
+  const preview=node("small");preview.id="customPreview_"+g;preview.className="custom-preview";
+  card.append(title,line,preview);$("customFields").append(card);
  }
  $("student").checked=activeStudentId===row.id&&$("liveStudent").checked;$("reason").value="";invalidate();
+}
+function updateCustomPreviews(){
+ for(const g of Object.keys(groups)){
+  const input=$("custom_"+g),preview=$("customPreview_"+g);
+  if(!input||!preview)continue;
+  if(input.value===""){preview.textContent="Automatikus mennyiségi ár";continue}
+  if(!input.checkValidity()){preview.textContent="Érvénytelen engedmény";continue}
+  const off=Number(input.value);
+  const parts=["simplex","duplex"].map((plex,i)=>{
+   const p=$("p_"+g+"_"+plex);
+   if(!p||p.value===""||!p.checkValidity())return (i?"Kétoldalas":"Egyoldalas")+": nincs ár";
+   const base=Number(p.value),final=Math.max(0,base-off);
+   return (i?"Kétoldalas":"Egyoldalas")+": "+money(base)+" → "+money(final);
+  });
+  preview.textContent=parts.join(" · ");
+ }
 }
 function render(){
  const row=session,s=row?.sheet_summary,active=row?.state==="active",review=row?.state==="review";
@@ -176,21 +209,33 @@ function render(){
  hide("stop",!active);hide("livePrice",!active);
  if(active&&activeStudentId!==row.id){activeStudentId=row.id;$("liveStudent").checked=false;$("estimateTotal").textContent="—";}
  if(row){
-  $("phase").textContent=active?"Számlálás folyamatban":"Nyomtatás befejezve";
-  $("sessionId").textContent=row.id.slice(0,8);
-  $("sheets").textContent=s?.sheets??"—";$("impressions").textContent=s?.impression_delta.total??"—";
-  $("bw").textContent=s?.impression_delta.bw??"—";$("color").textContent=s?.impression_delta.color??"—";
-  $("duplex").textContent="Kétoldalas lapok: "+(s?.duplex??"—");
+  setText("phase",active?"Számlálás folyamatban":"Nyomtatás befejezve");
+  setText("sessionId",row.id.slice(0,8));
+  setText("sheets",s?.sheets??"—");setText("impressions",s?.impression_delta.total??"—");
+  setText("bw",s?.impression_delta.bw??"—");setText("color",s?.impression_delta.color??"—");
+  setText("duplex","Kétoldalas lapok: "+(s?.duplex??"—"));
   const warnings=[...(s?.warnings??[])];if(active&&!sourceMatches)warnings.push("A szimulátor újraindult. A régi munkamenetet el kell vetni.");
-  $("counterWarnings").textContent=warnings.join("\n");hide("counterWarnings",!warnings.length);
+  setText("counterWarnings",warnings.join("\n"));hide("counterWarnings",!warnings.length);
  }
  if(review)buildReview(row);else{clearTimeout(quoteTimer);quoteRevision++;reviewId=null;approved=null}
  buttons();
 }
-async function refresh(observe=false){
- const current=await api("/sessions/current");session=current.session;sourceMatches=current.source_matches;
- if(observe&&session?.state==="active"&&sourceMatches){session=await api("/sessions/"+session.id+"/observe","POST")}
- render();if(session?.state==="active")await updateEstimate();status(session?"Munkamenet betöltve":"Készen áll az új ügyfélre");
+async function refresh(observe=false,guard=()=>true,quiet=false){
+ const current=await api("/sessions/current");if(!guard())return;
+ let row=current.session;
+ if(observe&&row?.state==="active"&&current.source_matches){row=await api("/sessions/"+row.id+"/observe","POST");if(!guard())return}
+ const changed=session?.id!==row?.id||session?.state!==row?.state;
+ session=row;sourceMatches=current.source_matches;
+ render();if(session?.state==="active")await updateEstimate(guard);
+ if(guard()&&(!quiet||changed||pollFailed)){status(session?"Munkamenet betöltve":"Készen áll az új ügyfélre");pollFailed=false}
+}
+async function poll(){
+ if(polling||busy||backend!=="mock"||view!=="desk"||session?.state==="review")return;
+ polling=true;const revision=actionRevision;
+ const guard=()=>revision===actionRevision&&!busy&&view==="desk";
+ try{await refresh(true,guard,true)}
+ catch(e){if(guard()){pollFailed=true;status("Kapcsolati hiba · utolsó ismert számlálók");setText("estimateNote","A becslés nem frissült.");}}
+ finally{polling=false}
 }
 function readOptions(){
  const quantities={},rates={};
@@ -223,7 +268,7 @@ async function calculateQuote(revision){
   const options=readOptions();
   const result=await api("/sessions/"+id+"/quote","POST",options);
   if(!stillCurrent())return;
-  approved={options,id,total:result.total};$("total").textContent=money(result.total);
+  approved={options,id,total:result.total};setText("total",money(result.total));$("total").classList.remove("pending");
   $("quoteStatus").textContent="Automatikusan ellenőrizve · Részösszeg: "+money(result.subtotal)+" · "+discountLabel(result)+": "+money(result.discount_amount);
   for(const k of keys)$("l_"+k).textContent=money(result.line_totals[k]);
   $("discountDetail").textContent=Object.entries(result.unit_discounts||{}).filter(([k,v])=>Number(v)>0&&result.quantities[k]>0).map(([k,v])=>labels[k]+": −"+money(Number(v))+"/lap").join(" · ");
@@ -235,7 +280,7 @@ async function calculateQuote(revision){
    message="Add meg az egységárat: "+(labels[key]||key);
   }else if(message.includes("correction reason"))message="Add meg a korrekció okát.";
   else if(message.includes("Manual sheet quantities"))message="Add meg az ellenőrzött mennyiségeket.";
-  $("quoteStatus").textContent=message;
+  setText("total","—");setText("discountDetail","");$("total").classList.remove("pending");setText("quoteStatus",message);
   if(e instanceof TypeError||/^HTTP 5/.test(message))quoteTimer=setTimeout(()=>calculateQuote(revision),3000);
  }finally{if(stillCurrent())buttons()}
 }
@@ -322,16 +367,18 @@ function discountLabel(q){
  if(q.discount_type==="volume")return "Mennyiségi kedvezmény"+(q.discount_percent?" ("+q.discount_percent+"%)":"");
  return q.student&&q.discount_percent?"Diákkedvezmény ("+q.discount_percent+"%)":"Kedvezmény";
 }
-async function updateEstimate(){
- if(!session||session.state!=="active")return;
- $("estimateTotal").textContent="—";
- if(!sourceMatches){$("estimateNote").textContent="A számláló forrása megváltozott.";return}
+async function updateEstimate(guard=()=>true){
+ if(!session||session.state!=="active"||!guard())return;
+ const id=session.id,student=$("liveStudent").checked;
+ const valid=()=>guard()&&session?.id===id&&session?.state==="active"&&$("liveStudent").checked===student;
+ if(!sourceMatches){setText("estimateTotal","—");setText("estimateNote","A számláló forrása megváltozott.");return}
  try{
-  const result=await api("/sessions/"+session.id+"/estimate?student="+$("liveStudent").checked);
-  if(!result.quote){$("estimateNote").textContent="Az ár kézi ellenőrzést vagy hiányzó egységárat igényel.";return}
-  $("estimateTotal").textContent=money(result.quote.total);
-  $("estimateNote").textContent=result.quote.discount_amount?discountLabel(result.quote)+" · "+money(result.quote.discount_amount):"Kedvezmény nélkül · becslés";
- }catch(e){$("estimateNote").textContent="A becslés átmenetileg nem elérhető."}
+  const result=await api("/sessions/"+id+"/estimate?student="+student);
+  if(!valid())return;
+  if(!result.quote){setText("estimateTotal","—");setText("estimateNote","Az ár kézi ellenőrzést vagy hiányzó egységárat igényel.");return}
+  setText("estimateTotal",money(result.quote.total));
+  setText("estimateNote",result.quote.discount_amount?discountLabel(result.quote)+" · "+money(result.quote.discount_amount):"Kedvezmény nélkül · becslés");
+ }catch(e){if(valid()){setText("estimateTotal","—");setText("estimateNote","A becslés átmenetileg nem elérhető.")}}
 }
 $("liveStudent").onchange=()=>run(updateEstimate);
 function buildTiers(){
@@ -379,7 +426,7 @@ async function init(){
  if(backend==="mock")await refresh();else {hide("navHistory",true);hide("navSettings",true);hide("navStats",true);status("Az éles munkamenetek kalibrálásig le vannak tiltva.");}
 }
 run(init);
-setInterval(()=>{if(!busy&&backend==="mock"&&view==="desk"&&session?.state!=="review")run(()=>refresh(true))},2000);
+setInterval(poll,2000);
 </script>
 </body>
 </html>
