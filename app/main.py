@@ -10,7 +10,7 @@ from app.printer.backend import create_printer
 from app.session_api import session_router
 from app.printer.snmp import PrinterError
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 printer = create_printer()
 
 app = FastAPI(
