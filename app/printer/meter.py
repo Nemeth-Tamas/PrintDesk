@@ -127,6 +127,8 @@ class PhysicalMeter:
                                     "WHERE source=? AND day IS NULL",(self.source,)).fetchone()[0]
             first = db.execute("SELECT MIN(started_at) FROM meter_intervals WHERE source=?",
                                (self.source,)).fetchone()[0]
-            return dict(scope="physical_snmp", day=day, interval=self.interval,
+            covered = bool(row and row["first_seen"] and row["last_success"] and
+                           (day is None or local_day(row["first_seen"]) <= day <= local_day(row["last_success"])))
+            return dict(scope="physical_snmp", day=day, interval=self.interval, covered=covered,
                         state=dict(row) if row else None, first_interval=first,
                         cross_day_sheets=unassigned, **totals)
