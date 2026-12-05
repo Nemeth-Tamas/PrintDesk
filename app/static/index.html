@@ -93,7 +93,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 </section>
 <section id="simulate" class="panel" hidden><details><summary>Fejlesztői eszközök – nyomtatás szimulálása</summary><div class="sim-grid" id="simFields"></div><div class="row"><select id="service" aria-label="Művelet"><option value="printing">Nyomtatás</option><option value="copying">Másolás</option></select><button id="advance">Szimulálás</button></div></details></section>
 <section id="review" class="panel" hidden>
-<h2>Elszámolás</h2><p class="muted">Mennyiség: fizikai papírlap. Az egységárak ehhez a munkamenethez módosíthatók.</p>
+<h2 id="reviewTitle">Elszámolás</h2><p class="muted" id="reviewHint">Mennyiség: fizikai papírlap. Az egységárak ehhez a munkamenethez módosíthatók.</p>
 <div id="manualWarning" class="warning" hidden>Az automatikus besorolás nem egyértelmű. Ellenőrizd és add meg mind a nyolc mennyiséget, majd írd le az eltérés okát.</div>
 <div id="printReview"><table><thead><tr><th>Típus</th><th>Lap</th><th>Ft/lap</th><th>Összeg</th></tr></thead><tbody id="priceRows"></tbody></table></div>
 <details id="extrasPanel"><summary>+ Szolgáltatások / egyéb tételek</summary><p class="muted">Szkennelés, laminálás, kötés vagy egyedi tétel. Az egységár módosítható.</p><div id="extraRows"></div><button id="addExtra">+ Tétel hozzáadása</button></details>
@@ -159,7 +159,7 @@ async function api(path,method="GET",body){
  return data;
 }
 function buttons(){
- for(const id of ["start","stop","cancel","advance","saveRates","reloadHistory","navDesk","navHistory","navSettings","navStats","saveTiers","addTier","statsToday","statsAll","startService","navCustomers","navPrinter","navAdmin","saveServiceRates","newCustomer","saveCustomer","reloadPrinter","reloadCustomers","addExtra"])$(id).disabled=busy;
+ for(const id of ["start","stop","cancel","advance","saveRates","reloadHistory","navDesk","navHistory","navSettings","navStats","saveTiers","addTier","statsToday","statsAll","startService","navCustomers","navPrinter","navAdmin","saveServiceRates","newCustomer","saveCustomer","reloadPrinter","reloadCustomers","addExtra","cancelService"])$(id).disabled=busy;
  $("stop").disabled=busy||!sourceMatches;
  $("advance").disabled=busy||!sourceMatches;
  $("complete").disabled=busy||!approved;
@@ -196,6 +196,8 @@ function buildReview(row){
  if(reviewId===row.id)return;
  reviewId=row.id;approved=null;setText("total","—");setText("discountDetail","");
  $("extraRows").replaceChildren();$("extrasPanel").open=row.kind==="service";$("customerPanel").open=false;resetCustomerSelect();
+ setText("reviewTitle",row.kind==="service"?"Szolgáltatások elszámolása":"Elszámolás");
+ setText("reviewHint",row.kind==="service"?"Válaszd ki a szolgáltatást, mennyiséget és árat.":"Mennyiség: fizikai papírlap. Az egységárak ehhez a munkamenethez módosíthatók.");
  hide("printReview",row.kind==="service");hide("studentRow",row.kind==="service");hide("customPanel",row.kind==="service");
  const data=detected(row.sheet_summary);hide("manualWarning",!!data);
  $("priceRows").replaceChildren();
@@ -253,6 +255,9 @@ async function refresh(observe=false,guard=()=>true,quiet=false){
  const current=await api("/sessions/current");if(!guard())return;
  let row=current.session;
  if(observe&&row?.state==="active"&&current.source_matches){row=await api("/sessions/"+row.id+"/observe","POST");if(!guard())return}
+ if(row?.kind==="service"&&row.state==="review"&&reviewId!==row.id&&!Object.keys(serviceCatalog).length){
+  serviceCatalog=(await api("/services")).catalog;if(!guard())return;
+ }
  const changed=session?.id!==row?.id||session?.state!==row?.state;
  session=row;sourceMatches=current.source_matches;
  render();if(session?.state==="active")await updateEstimate(guard);
@@ -346,7 +351,7 @@ function renderReceipt(row){
  if(sheetCount)r.append(block("p",sheetCount+" elszámolt papírlap","center fine"));
  const footer=block("div",undefined,"footer");footer.append(node("strong","Köszönjük, hogy minket választott!"),block("p","CELLNET Kft. • Celldömölk","fine"),block("p","Nem nyugta vagy számla.","fine"));r.append(footer);
 }
-$("print").onclick=()=>{if(completed){renderReceipt(completed);window.print()}};
+$("print").onclick=()=>run(async()=>{if(completed){const saved=await api("/sessions/completed/"+completed.id);renderReceipt(saved);window.print()}});
 async function switchView(next){
  view=next;
  hide("deskView",next!=="desk");hide("historyView",next!=="history");hide("settingsView",next!=="settings");hide("statsView",next!=="stats");hide("customersView",next!=="customers");hide("printerView",next!=="printer");hide("adminView",next!=="admin");
