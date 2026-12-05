@@ -22,7 +22,8 @@
   - [x] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards (38/38 tests and HTTP acceptance passed)
 - [ ] M3: Pricing engine and Hungarian dashboard
   - [x] M3.1: Pricing engine, quote and persistent checkout (48/48 tests and HTTP checkout passed)
-  - [ ] M3.2: Hungarian operator dashboard and per-session editable rates (implemented; browser acceptance pending)
+  - [x] M3.2: Hungarian operator dashboard and per-session editable rates (48/48 tests, browser lifecycle and 80 mm print preview passed)
+  - [ ] M3.2a: Automatic quote validation and enhanced thermal slip (implemented; acceptance pending)
 - [ ] M4: History, statistics and CSV export
   - [ ] M4.1: Persistent tariff settings and completed-session reprint
   - [ ] M4.2: History, statistics and export
@@ -75,3 +76,7 @@ Version 0.4.0 adds eight per-sheet price categories. Defaults: A4 BW simplex/dup
 ## Hungarian dashboard and 80 mm output (M3.2)
 
 Version 0.5.0 serves a self-contained responsive Hungarian dashboard with start/stop/cancel, two-second active-session polling, developer simulator controls, impression and sheet metrics, manual eight-category quantities and per-session prices, student discount, server-validated quote and checkout. Editing any quote input invalidates approval; checkout sends the approved options. No live session operations are enabled yet. A completed mock checkout can print an itemized 72 mm-wide content layout for 80 mm roll paper via the browser print dialog; select the thermal printer and 80 mm paper in its driver, disable browser headers/footers, and validate margins on hardware. Slip is explicitly marked test and non-fiscal, not a receipt or invoice. Direct or silent printing, printer protocol/connection discovery, cut control, and reprinting from persisted history are deferred. Last completed checkout is retained only in the current page; database record persists. Authentication and persistent tariff settings remain pending. Acceptance: all 48 regression tests, verify dashboard HTTP response, exercise a mock session in browser and verify print preview (no physical output necessary). No browser acceptance claimed until operator tests it.
+
+## Dashboard refinements (M3.2a)
+
+Operator accepted v0.5.0 dashboard, simulated print/copy lifecycle, 2300 HUF normal total, 1955 HUF student checkout, and browser print preview. Requested removal of manual quote button and more polished thermal output. v0.5.1 automatically requests a server quote 300 ms after entering review or changing quantities, rates, student flag, or correction reason. Revision checks discard stale asynchronous responses; completion stays disabled until the current inputs pass server validation. Transient network/server failures are retried; invalid prices/quantities require operator correction. The 80 mm browser slip uses a typographic CELLNET wordmark, itemized quantity/unit price, separators, prominent boxed total, discount percentage, local timestamp, short session ID, and thank-you footer. This is not an official logo or fiscal receipt; test label retained. No direct thermal connection/cutter or reprint history yet. Acceptance: 48 regression tests, verify v0.5.1, check automatic recalculation and print preview in browser, including an invalid input case. Physical print acceptance pending.
