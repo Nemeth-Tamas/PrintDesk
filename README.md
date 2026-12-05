@@ -31,7 +31,7 @@ application for CELLNET Kft.
 
 ## Development status
 
-See docs/STATUS.md.
+- [Monday handover / resume instructions](docs/HANDOVER.md)
+- [Milestones and detailed implementation status](docs/STATUS.md)
 
-Physical print calibration is pending.
-Mock mode is the default development backend.
+Current committed application: v0.9.0. M5.1 deployment acceptance is pending. Physical print calibration and guarded real billing remain pending; mock mode is the default billing backend. Read-only printer diagnostics and consumption monitoring are independent of billing.
