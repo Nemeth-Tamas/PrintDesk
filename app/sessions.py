@@ -1,7 +1,8 @@
 """Persistent single-printer customer sessions. No billing or HTTP side effects."""
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 import json
 import sqlite3
 import time
@@ -9,7 +10,7 @@ from uuid import uuid4
 
 from app.printer.snmp import CounterSnapshot, PrinterError
 from app.printer.sheets import BillingSnapshot, SheetGroup, sheet_summary
-from app.pricing import quote, DEFAULT_RATES, validate_rates
+from app.pricing import quote, DEFAULT_RATES, validate_rates, validate_tiers, PricingError, KEYS
 
 
 class SessionConflict(RuntimeError):
@@ -243,6 +244,74 @@ class SessionEngine:
                        (json.dumps(merged, sort_keys=True),))
             return merged
 
+    @staticmethod
+    def _tiers(db):
+        row = db.execute("SELECT value FROM settings WHERE key='volume_tiers'").fetchone()
+        return validate_tiers(json.loads(row["value"])) if row else []
+
+    def tiers(self):
+        with self._transaction() as db:
+            return self._tiers(db)
+
+    def set_tiers(self, tiers):
+        tiers = validate_tiers(tiers)
+        with self._transaction() as db:
+            db.execute("INSERT INTO settings (key,value) VALUES ('volume_tiers',?) "
+                       "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                       (json.dumps(tiers),))
+            return tiers
+
+    def estimate(self, session_id, *, student=False):
+        with self._transaction() as db:
+            row = self._view(self._active(db, session_id))
+            try:
+                result = self._checkout_quote(db, row, {"student": student})
+            except PricingError as exc:
+                return {"quote": None, "reason": str(exc)}
+            return {"quote": result, "reason": None}
+
+    def statistics(self, day=None):
+        """Completed mock sessions only; paper is raw captured use, not billed sheets."""
+        params = []
+        condition = ""
+        if day is not None:
+            start = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=ZoneInfo("Europe/Budapest"))
+            end = start + timedelta(days=1)
+            condition = " AND updated_at>=? AND updated_at<?"
+            params = [d.astimezone(timezone.utc).isoformat() for d in (start, end)]
+        result = dict(transactions=0, revenue=0, discounts=0, billed_sheets=0,
+                      physical_sheets=0, duplex_sheets=0, impressions=0,
+                      a4_sheets=0, a3_sheets=0, unclassified_sheets=0,
+                      missing_measurements=0)
+        with self._transaction() as db:
+            rows = db.execute("SELECT * FROM sessions WHERE state='completed' "
+                              "AND checkout IS NOT NULL AND source_id LIKE 'mock:%'" + condition, params)
+            for raw in rows:
+                row = self._view(raw)
+                c = row["checkout"]
+                result["transactions"] += 1
+                result["revenue"] += c["total"]
+                result["discounts"] += c["discount_amount"]
+                result["billed_sheets"] += sum(c["quantities"].values())
+                s = row.get("sheet_summary")
+                if not s:
+                    result["missing_measurements"] += 1
+                    continue
+                result["physical_sheets"] += s["sheets"]
+                result["duplex_sheets"] += s["duplex"]
+                result["impressions"] += s["impression_delta"]["total"]
+                # Size marginals are usable independently of duplex allocation,
+                # but not if classified sheets fail to reconcile.
+                groups = list(s["groups"].values())
+                if (sum(g["sheets"] for g in groups) == s["sheets"]
+                        and not any("classifications do not reconcile" in w for w in s["warnings"])):
+                    large = sum(g["large"] for g in groups)
+                    result["a3_sheets"] += large
+                    result["a4_sheets"] += s["sheets"] - large
+                else:
+                    result["unclassified_sheets"] += s["sheets"]
+        return {"day": day, "scope": "completed_mock_sessions", **result}
+
     def completed(self, limit=30, offset=0):
         with self._transaction() as db:
             rows = db.execute(
@@ -263,6 +332,7 @@ class SessionEngine:
     def _checkout_quote(self, db, row, options):
         options = dict(options)
         options["rates"] = {**self._rates(db), **validate_rates(options.get("rates") or {})}
+        options["tiers"] = self._tiers(db)
         return quote(row.get("sheet_summary"), **options)
 
     def preview(self, session_id, **options):
@@ -270,10 +340,12 @@ class SessionEngine:
             row = self._view(self._review(db, session_id))
             return self._checkout_quote(db, row, options)
 
-    def complete(self, session_id, **options):
+    def complete(self, session_id, *, expected_total=None, **options):
         with self._transaction() as db:
             row = self._view(self._review(db, session_id))
             checkout = self._checkout_quote(db, row, options)
+            if expected_total is not None and checkout["total"] != expected_total:
+                raise SessionConflict("Price changed; recalculate before completing")
             db.execute(
                 "UPDATE sessions SET state='completed',updated_at=?,checkout=? WHERE id=?",
                 (now(), json.dumps(checkout, sort_keys=True), session_id),
