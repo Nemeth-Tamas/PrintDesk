@@ -14,7 +14,7 @@ from app.session_api import session_router
 from app.printer.snmp import PrinterError
 from app.printer.health import hardware_health
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 printer = create_printer()
 AUTH_USER = os.getenv("PRINTDESK_AUTH_USER", "")
 AUTH_PASSWORD = os.getenv("PRINTDESK_AUTH_PASSWORD", "")
