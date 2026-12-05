@@ -24,15 +24,29 @@ details summary{cursor:pointer;color:var(--muted)}.sim-grid{display:grid;grid-te
 @media print{
   :root{color-scheme:light}body{background:#fff;color:#000;margin:0}
   main{display:none!important}#receipt{display:block!important;width:72mm;max-width:100%;margin:0 auto;padding:1mm;font:11px Arial,sans-serif;color:#000}
-  #receipt h2{text-align:center;font-size:16px;margin:0 0 4mm}#receipt p{margin:2mm 0}#receipt table{font-size:10px}#receipt th,#receipt td{color:#000;border-bottom:1px dotted #777;padding:2mm 0}
-  #receipt .receipt-total{font-size:17px;font-weight:bold}#receipt .center{text-align:center}
+  #receipt p{margin:1.6mm 0}
+  #receipt .brand{font-size:25px;font-weight:900;letter-spacing:2px;text-align:center;line-height:1}
+  #receipt .brand-sub{font-size:10px;font-weight:bold;letter-spacing:2px;text-align:center;margin:1.5mm 0 3mm}
+  #receipt .receipt-heading{font-size:13px;font-weight:bold;text-align:center;border-top:2px solid #000;border-bottom:1px solid #000;padding:2mm 0}
+  #receipt .test-label{text-align:center;border:1px solid #000;font-weight:bold;font-size:10px;padding:1.5mm;margin:2mm 0}
+  #receipt .meta{font-size:10px;display:flex;justify-content:space-between;gap:2mm}
+  #receipt table{font-size:11px;margin:2mm 0}#receipt th,#receipt td{color:#000;border-bottom:1px dashed #888;padding:1.8mm 0;vertical-align:top}
+  #receipt th{font-size:9px;text-transform:uppercase;letter-spacing:.5px}
+  #receipt td:last-child{white-space:nowrap;padding-left:2mm}
+  #receipt .item-detail{display:block;font-size:10px;margin-top:1mm}
+  #receipt .receipt-line{display:flex;justify-content:space-between;gap:2mm;margin:1.5mm 0}
+  #receipt .receipt-total{border:2px solid #000;text-align:center;margin:3mm 0;padding:2mm 1mm;break-inside:avoid}
+  #receipt .receipt-total strong{display:block;font-size:25px;line-height:1.25}
+  #receipt .receipt-total span{font-size:10px;font-weight:bold;letter-spacing:1px}
+  #receipt .center{text-align:center}#receipt .fine{font-size:9px}
+  #receipt .footer{border-top:1px dashed #000;margin-top:3mm;padding-top:2mm;text-align:center}
 }
 @page{margin:3mm}
 </style>
 </head>
 <body>
 <main>
-<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v0.5.0</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
+<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v0.5.1</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
 <p id="status" role="status" class="muted">Betöltés…</p>
 <div id="error" class="warning" role="alert" hidden></div>
 <section id="idle" class="panel" hidden><h2>Új ügyfél</h2><p class="muted">Indítás előtt győződj meg róla, hogy az előző nyomtatás befejeződött.</p><button id="start" class="primary">Nyomtatás indítása</button></section>
@@ -49,8 +63,8 @@ details summary{cursor:pointer;color:var(--muted)}.sim-grid{display:grid;grid-te
 <table><thead><tr><th>Típus</th><th>Lap</th><th>Ft/lap</th><th>Összeg</th></tr></thead><tbody id="priceRows"></tbody></table>
 <p><label><input id="student" type="checkbox"> Diákkedvezmény (15%)</label></p>
 <label for="reason">Korrekció oka (ha szükséges)</label><input id="reason" type="text" maxlength="500" placeholder="Pl. hibás nyomat">
-<p class="muted" id="quoteStatus">Ellenőrizd az adatokat.</p>
-<div class="row"><div><small>Fizetendő összeg</small><div class="total" id="total">—</div></div><button id="quote">Összeg ellenőrzése</button></div>
+<p class="muted" id="quoteStatus" role="status" aria-live="polite">Automatikus árkalkuláció…</p>
+<div class="row"><div><small>Fizetendő összeg</small><div class="total" id="total">—</div></div><small>Automatikus kalkuláció</small></div>
 <div class="actions"><button id="complete" class="primary" disabled>Elszámolás mentése</button></div>
 </section>
 <section id="done" class="panel" hidden><h2>Elszámolás mentve</h2><div class="total" id="savedTotal"></div><p class="muted">A nyomtatási összesítő nem nyugta vagy számla.</p><div class="actions"><button id="print" class="primary">80 mm-es összesítő nyomtatása</button><button id="copy">Összeg másolása</button><button id="dismiss">Bezárás</button></div></section>
@@ -61,7 +75,7 @@ details summary{cursor:pointer;color:var(--muted)}.sim-grid{display:grid;grid-te
 const $=id=>document.getElementById(id);
 const labels={a4_bw_simplex:"A4 FF / egyoldalas",a4_bw_duplex:"A4 FF / kétoldalas",a4_color_simplex:"A4 színes / egyoldalas",a4_color_duplex:"A4 színes / kétoldalas",a3_bw_simplex:"A3 FF / egyoldalas",a3_bw_duplex:"A3 FF / kétoldalas",a3_color_simplex:"A3 színes / egyoldalas",a3_color_duplex:"A3 színes / kétoldalas"};
 const keys=Object.keys(labels), money=n=>new Intl.NumberFormat("hu-HU").format(n)+" Ft";
-let defaults={}, session=null, sourceMatches=true, backend="", busy=false, reviewId=null, approved=null, completed=null;
+let defaults={}, session=null, sourceMatches=true, backend="", busy=false, reviewId=null, approved=null, completed=null, quoteTimer=null, quoteRevision=0;
 function hide(id,hidden){$(id).hidden=hidden}
 function error(msg){$("error").textContent=msg;hide("error",!msg)}
 function status(msg){$("status").textContent=msg}
@@ -73,7 +87,7 @@ async function api(path,method="GET",body){
  return data;
 }
 function buttons(){
- for(const id of ["start","stop","cancel","advance","quote"])$(id).disabled=busy;
+ for(const id of ["start","stop","cancel","advance"])$(id).disabled=busy;
  $("stop").disabled=busy||!sourceMatches;
  $("advance").disabled=busy||!sourceMatches;
  $("complete").disabled=busy||!approved;
@@ -99,8 +113,10 @@ function detected(summary){
  return result;
 }
 function invalidate(){
- approved=null;$("total").textContent="—";$("quoteStatus").textContent="Az összeg újraellenőrzése szükséges.";buttons();
+ clearTimeout(quoteTimer);const revision=++quoteRevision;
+ approved=null;$("total").textContent="—";$("quoteStatus").textContent="Árkalkuláció folyamatban…";buttons();
  for(const k of keys){const q=$("q_"+k),p=$("p_"+k);if(q&&p)$("l_"+k).textContent=q.value!==""&&p.value!==""&&q.checkValidity()&&p.checkValidity()?money(Number(q.value)*Number(p.value)):"—"}
+ quoteTimer=setTimeout(()=>calculateQuote(revision),300);
 }
 function buildReview(row){
  if(reviewId===row.id)return;
@@ -128,7 +144,7 @@ function render(){
   const warnings=[...(s?.warnings??[])];if(active&&!sourceMatches)warnings.push("A szimulátor újraindult. A régi munkamenetet el kell vetni.");
   $("counterWarnings").textContent=warnings.join("\n");hide("counterWarnings",!warnings.length);
  }
- if(review)buildReview(row);else{reviewId=null;approved=null}
+ if(review)buildReview(row);else{clearTimeout(quoteTimer);quoteRevision++;reviewId=null;approved=null}
  buttons();
 }
 async function refresh(observe=false){
@@ -157,14 +173,29 @@ $("advance").onclick=()=>run(async()=>{
  await api("/mock/advance","POST",data);await refresh(true);
 });
 $("student").onchange=invalidate;$("reason").oninput=invalidate;
-$("quote").onclick=()=>run(async()=>{
- const options=readOptions();const id=session.id;
- const result=await api("/sessions/"+id+"/quote","POST",options);
- if(JSON.stringify(options)!==JSON.stringify(readOptions())||session.id!==id)return;
- approved={options,id};$("total").textContent=money(result.total);
- $("quoteStatus").textContent="Ellenőrizve · Részösszeg: "+money(result.subtotal)+" · Kedvezmény: "+money(result.discount_amount);
- for(const k of keys)$("l_"+k).textContent=money(result.line_totals[k]);
-});
+async function calculateQuote(revision){
+ if(revision!==quoteRevision||session?.state!=="review")return;
+ const id=session.id;
+ const stillCurrent=()=>revision===quoteRevision&&session?.id===id&&session?.state==="review";
+ try{
+  const options=readOptions();
+  const result=await api("/sessions/"+id+"/quote","POST",options);
+  if(!stillCurrent())return;
+  approved={options,id};$("total").textContent=money(result.total);
+  $("quoteStatus").textContent="Automatikusan ellenőrizve · Részösszeg: "+money(result.subtotal)+" · Kedvezmény: "+money(result.discount_amount);
+  for(const k of keys)$("l_"+k).textContent=money(result.line_totals[k]);
+ }catch(e){
+  if(!stillCurrent())return;
+  let message=e.message||"Kapcsolati hiba";
+  if(message.includes("Missing rate:")){
+   const key=message.split("Missing rate:")[1].trim();
+   message="Add meg az egységárat: "+(labels[key]||key);
+  }else if(message.includes("correction reason"))message="Add meg a korrekció okát.";
+  else if(message.includes("Manual sheet quantities"))message="Add meg az ellenőrzött mennyiségeket.";
+  $("quoteStatus").textContent=message;
+  if(e instanceof TypeError||/^HTTP 5/.test(message))quoteTimer=setTimeout(()=>calculateQuote(revision),3000);
+ }finally{if(stillCurrent())buttons()}
+}
 $("complete").onclick=()=>run(async()=>{
  if(!approved||approved.id!==session.id||JSON.stringify(approved.options)!==JSON.stringify(readOptions()))throw Error("Előbb ellenőrizd az összeget.");
  completed=await api("/sessions/"+session.id+"/complete","POST",approved.options);
@@ -172,14 +203,24 @@ $("complete").onclick=()=>run(async()=>{
 });
 function renderReceipt(row){
  const r=$("receipt"),c=row.checkout;r.replaceChildren();
- r.append(node("h2","CELLNET PrintDesk"),node("p","NYOMTATÁSI ÖSSZESÍTŐ"),node("p","TESZT – NEM FIZETÉSI BIZONYLAT"),
- node("p",new Date(row.updated_at).toLocaleString("hu-HU",{timeZone:"Europe/Budapest"})),node("p","Azonosító: "+row.id.slice(0,8)));
- const table=node("table");
+ const block=(tag,text,cls)=>{const el=node(tag,text);el.className=cls;return el};
+ const line=(left,right,cls="receipt-line")=>{const el=block("div",undefined,cls);el.append(node("span",left),node("span",right));return el};
+ r.append(block("div","CELLNET","brand"),block("div","P R I N T D E S K","brand-sub"),
+ block("div","NYOMTATÁSI ÖSSZESÍTŐ","receipt-heading"),
+ block("div","TESZTÜZEM • NEM FIZETÉSI BIZONYLAT","test-label"),
+ line(new Date(row.updated_at).toLocaleString("hu-HU",{timeZone:"Europe/Budapest"}),"#"+row.id.slice(0,8).toUpperCase(),"meta"));
+ const table=node("table"),head=node("tr");head.append(node("th","Megnevezés"),node("th","Összeg"));table.append(head);
  for(const k of keys)if(c.quantities[k]){
-  const tr=node("tr");tr.append(node("td",labels[k]+" × "+c.quantities[k]),node("td",money(c.line_totals[k])));table.append(tr);
+  const tr=node("tr"),description=node("td",labels[k]);
+  description.append(block("span",c.quantities[k]+" lap × "+money(c.rates[k]),"item-detail"));
+  tr.append(description,node("td",money(c.line_totals[k])));table.append(tr);
  }
- r.append(table,node("p","Részösszeg: "+money(c.subtotal)),node("p","Kedvezmény: "+money(c.discount_amount)));
- const total=node("p","Összesen: "+money(c.total));total.className="receipt-total";r.append(total,node("p","Nem nyugta vagy számla."));
+ r.append(table,line("Részösszeg",money(c.subtotal)));
+ if(c.discount_percent)r.append(line("Diákkedvezmény ("+c.discount_percent+"%)","−"+money(c.discount_amount)));
+ const total=block("div",undefined,"receipt-total");total.append(node("span","FIZETENDŐ ÖSSZEG"),node("strong",money(c.total)));r.append(total);
+ const sheetCount=keys.reduce((sum,k)=>sum+c.quantities[k],0);
+ r.append(block("p",sheetCount+" elszámolt papírlap","center fine"));
+ const footer=block("div",undefined,"footer");footer.append(node("strong","Köszönjük, hogy minket választott!"),block("p","CELLNET Kft. • Celldömölk","fine"),block("p","Nem nyugta vagy számla.","fine"));r.append(footer);
 }
 $("print").onclick=()=>{if(completed){renderReceipt(completed);window.print()}};
 $("copy").onclick=()=>run(async()=>{if(completed){if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(String(completed.checkout.total));else window.prompt("Másolandó összeg:",String(completed.checkout.total));}});
