@@ -7,6 +7,7 @@ import sqlite3
 from uuid import uuid4
 
 from app.printer.snmp import CounterSnapshot, PrinterError
+from app.printer.sheets import BillingSnapshot, SheetGroup, sheet_summary
 
 
 class SessionConflict(RuntimeError):
@@ -48,7 +49,27 @@ def encode(snapshot):
 
 
 def decode(value):
-    return CounterSnapshot(**json.loads(value))
+    data = json.loads(value)
+    if "impressions" not in data:
+        return CounterSnapshot(**data)
+    return BillingSnapshot(
+        impressions=CounterSnapshot(**data["impressions"]),
+        sheets=data["sheets"], duplex=data["duplex"],
+        printing=SheetGroup(**data["printing"]),
+        copying=SheetGroup(**data["copying"]),
+    )
+
+
+def impressions(snapshot):
+    return snapshot.impressions if isinstance(snapshot, BillingSnapshot) else snapshot
+
+
+def session_delta(start, end):
+    if type(start) is not type(end):
+        raise SessionConflict("Counter snapshot format changed; cancel or investigate session")
+    if isinstance(start, BillingSnapshot):
+        sheet_summary(start, end)
+    return quantities_between(impressions(start), impressions(end))
 
 
 def now():
@@ -62,12 +83,13 @@ class SessionEngine:
     a unique process/instance identity so a reset cannot silently resume billing.
     """
 
-    def __init__(self, path, printer, source_id):
+    def __init__(self, path, printer, source_id, *, sheet_aware=False):
         if not source_id:
             raise ValueError("A counter source identity is required")
         self.path = str(path)
         self.printer = printer
         self.source_id = source_id
+        self.sheet_aware = sheet_aware
         with self._transaction() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
@@ -116,7 +138,14 @@ class SessionEngine:
         for key in ("start_snapshot", "last_snapshot", "end_snapshot", "quantities"):
             if result[key] is not None:
                 result[key] = json.loads(result[key])
+        if "impressions" in result["start_snapshot"]:
+            result["sheet_summary"] = sheet_summary(
+                decode(row["start_snapshot"]), decode(row["last_snapshot"])
+            )
         return result
+
+    def _read(self):
+        return self.printer.read_billing() if self.sheet_aware else self.printer.read()
 
     def current(self):
         with self._transaction() as db:
@@ -126,13 +155,13 @@ class SessionEngine:
         with self._transaction() as db:
             if self._open(db) is not None:
                 raise SessionConflict("An unfinished session already exists")
-            snapshot = self.printer.read()
+            snapshot = self._read()
             session_id = str(uuid4())
             db.execute("""
                 INSERT INTO sessions
                 (id,source_id,state,started_at,updated_at,start_snapshot,last_snapshot,quantities)
                 VALUES (?,?,'active',?,?,?,?,?)
-            """, (session_id, self.source_id, snapshot.timestamp, now(),
+            """, (session_id, self.source_id, impressions(snapshot).timestamp, now(),
                   encode(snapshot), encode(snapshot), json.dumps(asdict(Quantities(0,0,0,0)))))
             return self._view(self._open(db))
 
@@ -147,9 +176,9 @@ class SessionEngine:
     def _capture(self, session_id, finish):
         with self._transaction() as db:
             row = self._active(db, session_id)
-            end = self.printer.read()
-            quantities_between(decode(row["last_snapshot"]), end)
-            quantities = quantities_between(decode(row["start_snapshot"]), end)
+            end = self._read()
+            session_delta(decode(row["last_snapshot"]), end)
+            quantities = session_delta(decode(row["start_snapshot"]), end)
             db.execute("""
                 UPDATE sessions SET state=?, updated_at=?, last_snapshot=?,
                     end_snapshot=?, quantities=? WHERE id=?
