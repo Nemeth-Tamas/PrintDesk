@@ -18,8 +18,8 @@
   - [x] M2.1: SQLite state machine (20/20 cumulative tests and persistent mixed-session simulation passed)
   - [x] M2.1a: Duplex/sheet counter discovery (all 23 queried values returned)
   - [x] M2.1b: Extended 29-counter snapshot and sheet allocation (27/27 tests and live counter verification passed)
-  - [ ] M2.1c: Sheet-aware session persistence and simulator (implemented; acceptance pending)
-  - [ ] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards
+  - [x] M2.1c: Sheet-aware session persistence and simulator (34/34 tests and duplex persistence passed)
+  - [ ] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards (implemented for mock; acceptance pending)
 - [ ] M3: Pricing engine and Hungarian dashboard
 - [ ] M4: History, statistics and CSV export
 - [ ] M5: Live read-only printer integration
@@ -58,3 +58,7 @@ Confirmed A4 monochrome tariff is per physical sheet: 50 HUF simplex, 60 HUF dup
 ## Sheet-aware sessions (M2.1c)
 
 Both printer backends now expose `read_billing()`. Mock `advance_sheets()` accepts simplex and duplex counts separately by size and color, and a printing/copying service; each simulated duplex sheet has two impressions of the same color. Legacy `advance()` remains compatible and simulates simplex only. `SessionEngine(..., sheet_aware=True)` saves nested 29-counter snapshots in existing SQLite JSON fields and exposes a derived `sheet_summary` alongside legacy impression quantities. Source and snapshot-format changes reject active-session capture; old impression-only records remain readable. The sheet-aware option must be enabled when wiring the HTTP session engine. No pricing, idle detection or production billing is enabled. Acceptance: all five test suites (34 tests) including `tests/test_sheet_sessions.py`. Mock state is still volatile; a new mock source identity is required after a process restart.
+
+## Session HTTP API (M2.2)
+
+Version 0.3.0 exposes mock-only current/start/observe/stop/cancel and simulator advance endpoints, using `/data/sessions.db` (overridable via PRINTDESK_DB). Every mutating request requires `X-PrintDesk-Action: 1` as a basic cross-origin form submission safeguard; it is not authentication. Mock process identity changes on restart, preventing active sessions from silently continuing with reset mock counters; cancellation remains possible. Stop requires explicit `printing_finished: true` and two identical raw counter samples separated by two seconds, excluding timestamps. A changing or unavailable counter stream rejects finalization without changing the saved active session. Stable counters do not establish physical idle; live mutation endpoints are disabled entirely until device identity and physical finalization are verified. No completed/paid transition or pricing yet. Acceptance: six regression suites (38 tests) plus HTTP lifecycle exercise in mock mode, canceling the test session after verification. Dashboard still scaffold. No production billing.
