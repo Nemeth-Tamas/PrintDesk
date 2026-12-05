@@ -17,7 +17,8 @@
 - [ ] M2: Session engine and persistence
   - [x] M2.1: SQLite state machine (20/20 cumulative tests and persistent mixed-session simulation passed)
   - [x] M2.1a: Duplex/sheet counter discovery (all 23 queried values returned)
-  - [ ] M2.1b: Extended 29-counter snapshot and sheet allocation (implemented; acceptance pending)
+  - [x] M2.1b: Extended 29-counter snapshot and sheet allocation (27/27 tests and live counter verification passed)
+  - [ ] M2.1c: Sheet-aware session persistence and simulator (implemented; acceptance pending)
   - [ ] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards
 - [ ] M3: Pricing engine and Hungarian dashboard
 - [ ] M4: History, statistics and CSV export
@@ -53,3 +54,7 @@ Confirmed A4 monochrome tariff is per physical sheet: 50 HUF simplex, 60 HUF dup
 ## Sheet-aware adapter (M2.1b)
 
 `app/printer/sheets.py` reads the original seven impression counters plus 22 additional overall/print/copy counters in one GET. `BillingSnapshot` preserves raw data; `sheet_summary()` computes session deltas and feasible A3-duplex allocation bounds independently for print/copy and black/color sheet groups. Exact allocation is produced only when the sheet marginals uniquely determine it. Ambiguous allocations are not guessed; inconsistent impression or sheet classifications generate review warnings. Counter decreases and impossible subsets raise errors. The model intentionally does not assume mixed-color sheet classification is equivalent to per-side classification, or use large impression deltas to force a duplex allocation before calibration. Existing session API/model is unchanged; extended snapshots are not yet persisted in sessions, and mock mode is unchanged. Acceptance: all four test suites (27 tests), followed by `docker compose exec -T printdesk python -m app.printer.sheets` for a read-only live check. Physical calibration and billing remain pending.
+
+## Sheet-aware sessions (M2.1c)
+
+Both printer backends now expose `read_billing()`. Mock `advance_sheets()` accepts simplex and duplex counts separately by size and color, and a printing/copying service; each simulated duplex sheet has two impressions of the same color. Legacy `advance()` remains compatible and simulates simplex only. `SessionEngine(..., sheet_aware=True)` saves nested 29-counter snapshots in existing SQLite JSON fields and exposes a derived `sheet_summary` alongside legacy impression quantities. Source and snapshot-format changes reject active-session capture; old impression-only records remain readable. The sheet-aware option must be enabled when wiring the HTTP session engine. No pricing, idle detection or production billing is enabled. Acceptance: all five test suites (34 tests) including `tests/test_sheet_sessions.py`. Mock state is still volatile; a new mock source identity is required after a process restart.
