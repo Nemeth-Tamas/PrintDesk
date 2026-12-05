@@ -68,6 +68,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 .supply-maintenance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media(max-width:850px){.supply-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:450px){.supply-maintenance{grid-template-columns:1fr}.supply-card{padding:10px}.supply-value{font-size:24px}}
+kbd{font:11px system-ui,sans-serif;opacity:.7;border:1px solid currentColor;border-radius:4px;padding:2px 4px;margin-left:6px;white-space:nowrap} 
 @media print{
   :root{color-scheme:light}body{background:#fff;color:#000;margin:0}
   main{display:none!important}#receipt{display:block!important;width:72mm;max-width:100%;margin:0 auto;padding:1mm;font:11px Arial,sans-serif;color:#000}
@@ -93,17 +94,17 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 </head>
 <body>
 <main>
-<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v0.8.1</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
+<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v0.9.0</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
 <nav aria-label="Navigáció"><button id="navDesk" aria-current="page">Pult</button><button id="navHistory">Előzmények</button><button id="navSettings">Árlista</button><button id="navStats">Statisztika</button><button id="navCustomers">Ügyfelek</button><button id="navPrinter">Nyomtató</button><button id="navAdmin">Adminisztráció</button></nav>
 <p id="status" role="status" class="muted">Betöltés…</p>
 <div id="error" class="warning" role="alert" hidden></div>
-<div id="deskView"><section id="idle" class="panel" hidden><h2>Új ügyfél</h2><p class="muted">Indítás előtt győződj meg róla, hogy az előző nyomtatás befejeződött.</p><div class="actions"><button id="start" class="primary">Nyomtatás indítása</button><button id="startService">Csak szolgáltatás</button></div></section>
+<div id="deskView"><section id="idle" class="panel" hidden><h2>Új ügyfél</h2><p class="muted">Indítás előtt győződj meg róla, hogy az előző nyomtatás befejeződött.</p><div class="actions"><button id="start" class="primary">Nyomtatás indítása <kbd>F2</kbd></button><button id="startService">Csak szolgáltatás <kbd>F3</kbd></button></div></section>
 <section id="counts" class="panel" hidden>
-<div class="row"><h2 id="phase">Munkamenet</h2><small id="sessionId"></small></div>
+<div class="row"><h2 id="phase">Munkamenet</h2><small><span id="sessionElapsed"></span> · <span id="sessionId"></span></small></div>
 <div class="metrics"><div class="metric"><small>Papírlap</small><strong id="sheets">0</strong></div><div class="metric"><small>Nyomtatott oldal</small><strong id="impressions">0</strong></div><div class="metric"><small>Fekete-fehér oldal</small><strong id="bw">0</strong></div><div class="metric"><small>Színes oldal</small><strong id="color">0</strong></div></div>
 <p class="muted" id="duplex"></p><div id="counterWarnings" class="warning" hidden></div>
 <div id="livePrice" class="estimate" hidden><div><small>Becsült fizetendő összeg</small><div class="total" id="estimateTotal">—</div><small id="estimateNote">A végleges ár az elszámoláskor készül.</small></div><label><input id="liveStudent" type="checkbox"> Diákkedvezmény (15%)</label></div>
-<div class="actions"><button id="stop" class="primary">Nyomtatás befejezése</button><button id="cancel" class="danger">Munkamenet elvetése</button></div>
+<div class="actions"><button id="stop" class="primary">Nyomtatás befejezése <kbd>F4</kbd></button><button id="cancel" class="danger">Munkamenet elvetése</button></div>
 </section>
 <section id="simulate" class="panel" hidden><details><summary>Fejlesztői eszközök – nyomtatás szimulálása</summary><div class="sim-grid" id="simFields"></div><div class="row"><select id="service" aria-label="Művelet"><option value="printing">Nyomtatás</option><option value="copying">Másolás</option></select><button id="advance">Szimulálás</button></div></details></section>
 <section id="review" class="panel" hidden>
@@ -118,7 +119,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 <div class="row"><div><small>Fizetendő összeg</small><div class="total" id="total">—</div></div><small>Automatikus kalkuláció</small></div>
 <div class="actions"><button id="complete" class="primary" disabled>Elszámolás mentése</button><button id="cancelService" class="danger" hidden>Elvetés</button></div>
 </section>
-<section id="done" class="panel" hidden><h2>Elszámolás mentve</h2><div class="total" id="savedTotal"></div><p class="muted">A nyomtatási összesítő nem nyugta vagy számla.</p><div class="actions"><button id="print" class="primary">80 mm-es összesítő nyomtatása</button><button id="copy">Összeg másolása</button><button id="dismiss">Bezárás</button></div></section>
+<section id="done" class="panel" hidden><h2>Elszámolás mentve</h2><div class="total" id="savedTotal"></div><p class="muted">A nyomtatási összesítő nem nyugta vagy számla.</p><div class="actions"><button id="print" class="primary">80 mm-es összesítő nyomtatása <kbd>F8</kbd></button><button id="copy">Összeg másolása</button><button id="dismiss">Bezárás</button></div></section>
 </div>
 <section id="historyView" class="panel" hidden>
 <div class="row"><div><h2>Elszámolások</h2><small>Mentett teszttranzakciók · az eredeti árakkal</small></div><button id="reloadHistory">Frissítés</button></div>
@@ -134,8 +135,8 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 <div class="actions"><button id="addTier">+ Új sáv</button><button id="saveTiers" class="primary">Kedvezmények mentése</button></div><p id="tierStatus" role="status" class="muted"></p><hr><h2>Szolgáltatások árai</h2><p class="muted">Üres ár esetén az elszámoláskor kell megadni. A szkennelés alapértelmezésben ingyenes (0 Ft).</p><table><thead><tr><th>Szolgáltatás</th><th>Egységár (Ft)</th></tr></thead><tbody id="serviceRateRows"></tbody></table><div class="actions"><button id="saveServiceRates" class="primary">Szolgáltatásárak mentése</button></div><p id="serviceRateStatus" class="muted"></p>
 </section>
 <section id="statsView" class="panel" hidden>
-<div class="row"><div><h2>Forgalom és papírfelhasználás</h2><small>Csak lezárt tesztelszámolások · nem teljes nyomtatóforgalom</small></div><div class="row"><input type="date" id="statsDay" aria-label="Statisztika dátuma"><button id="statsToday">Ma</button><button id="statsAll">Összes</button></div></div>
-<div class="metrics stats-grid" id="statsMetrics"></div><p class="muted" id="statsNote"></p>
+<div class="row"><div><h2>Forgalom és papírfelhasználás</h2><small>Fizikai nyomtató és elszámolások külön mérve</small></div><div class="row"><input type="date" id="statsDay" aria-label="Statisztika dátuma"><button id="statsToday">Ma</button><button id="statsAll">Összes</button><button id="statsRefresh">Frissítés</button></div></div>
+<h2 style="margin-top:24px">Tényleges nyomtatóhasználat</h2><p class="muted" id="meterStatus" role="status"></p><div class="metrics stats-grid" id="meterMetrics"></div><p class="muted" id="meterNote"></p><hr><h2>Mentett tesztelszámolások</h2><div class="metrics stats-grid" id="statsMetrics"></div><p class="muted" id="statsNote"></p>
 </section>
 <section id="customersView" class="panel" hidden>
 <div class="row"><div><h2>Mentett ügyfelek</h2><small>Nem kötelező a pult használatához. Tesztüzemben csak fiktív neveket használj.</small></div><button id="newCustomer">+ Új ügyfél</button></div>
@@ -173,7 +174,7 @@ async function api(path,method="GET",body){
  return data;
 }
 function buttons(){
- for(const id of ["start","stop","cancel","advance","saveRates","reloadHistory","navDesk","navHistory","navSettings","navStats","saveTiers","addTier","statsToday","statsAll","startService","navCustomers","navPrinter","navAdmin","saveServiceRates","newCustomer","saveCustomer","reloadPrinter","reloadCustomers","addExtra","cancelService"])$(id).disabled=busy;
+ for(const id of ["start","stop","cancel","advance","saveRates","reloadHistory","navDesk","navHistory","navSettings","navStats","saveTiers","addTier","statsToday","statsAll","statsRefresh","startService","navCustomers","navPrinter","navAdmin","saveServiceRates","newCustomer","saveCustomer","reloadPrinter","reloadCustomers","addExtra","cancelService"])$(id).disabled=busy;
  $("stop").disabled=busy||!sourceMatches;
  $("advance").disabled=busy||!sourceMatches;
  $("complete").disabled=busy||!approved;
@@ -470,11 +471,29 @@ function localDay(){
  const date=Object.fromEntries(parts.map(p=>[p.type,p.value]));return date.year+"-"+date.month+"-"+date.day;
 }
 async function loadStats(){
- const day=$("statsDay").value,result=await api("/statistics"+(day?"?day="+day:""));
- const cards=[["Tesztforgalom",money(result.revenue)],["Elszámolások",result.transactions],["Kedvezmények",money(result.discounts)],["Szolgáltatások",money(result.service_revenue)],["Érvénytelenített",result.voided_transactions],["Felhasznált papír",result.physical_sheets+" lap"],["Elszámolt papír",result.billed_sheets+" lap"],["A4 papír",result.a4_sheets+" lap"],["A3 papír",result.a3_sheets+" lap"],["Kétoldalas",result.duplex_sheets+" lap"],["Nyomtatott oldalak",result.impressions],["Besorolatlan papír",result.unclassified_sheets+" lap"]];
+ const day=$("statsDay").value;
+ const suffix=day?"?day="+day:"";
+ const physical=await api("/printer/consumption"+suffix);renderMeter(physical);
+ const result=await api("/statistics"+suffix);
+ const cards=[["Tesztforgalom",money(result.revenue)],["Elszámolások",result.transactions],["Kedvezmények",money(result.discounts)],["Szolgáltatások",money(result.service_revenue)],["Érvénytelenített",result.voided_transactions],["Munkamenetben mért papír",result.physical_sheets+" lap"],["Elszámolt papír",result.billed_sheets+" lap"],["A4 papír",result.a4_sheets+" lap"],["A3 papír",result.a3_sheets+" lap"],["Kétoldalas",result.duplex_sheets+" lap"],["Nyomtatott oldalak",result.impressions],["Besorolatlan papír",result.unclassified_sheets+" lap"]];
  $("statsMetrics").replaceChildren();for(const [label,value] of cards){const box=node("div");box.className="metric";box.append(node("small",label),node("strong",String(value)));$("statsMetrics").append(box)}
  $("statsNote").textContent=(day?day:"Összes időszak")+" · Lezárt munkamenetek rögzített számlálói; elvetett és munkameneten kívüli nyomtatások nélkül. Hiányos mérések: "+result.missing_measurements;
 }
+function renderMeter(m){
+ const state=m.state, valid=!!state?.last_success;
+ const age=valid?(Date.now()-Date.parse(state.last_success))/1000:Infinity;
+ const fresh=valid&&!state.error&&age<=2.5*m.interval;
+ const stamp=t=>t?new Date(t).toLocaleString("hu-HU",{timeZone:"Europe/Budapest"}):"—";
+ setText("meterStatus",(fresh?"● Aktív mérés":valid?"Utolsó ismert mérés · nem friss":"Mérésre vár")+
+  " · Utolsó sikeres lekérdezés: "+stamp(state?.last_success));
+ const cards=[["Felhasznált papír",m.sheets+" lap"],["Nyomtatott oldalak",m.impressions],["A4 papír",m.a4_sheets+" lap"],["A3 papír",m.a3_sheets+" lap"],["Kétoldalas lapok",m.duplex],["Fekete-fehér oldal",m.bw],["Színes oldal",m.color],["Besorolatlan papír",m.unclassified_sheets+" lap"]];
+ $("meterMetrics").replaceChildren();
+ for(const [label,value] of cards){const box=node("div");box.className="metric";box.append(node("small",label),node("strong",valid?String(value):"—"));$("meterMetrics").append(box)}
+ const note=["Mérés kezdete: "+stamp(state?.first_seen),"Lekérdezés: "+m.interval+" mp","Átfedő napokhoz nem hozzárendelhető lapok (összesen): "+m.cross_day_sheets,"Hosszabb mérési szünetek a kiválasztott időszakban: "+m.gaps,"Számláló-visszaállások (összesen): "+(state?.resets??0),"A4/A3 besorolás fizikai kalibrálás előtt tájékoztató jellegű."];
+ if(state?.error)note.push("Legutóbbi hiba: "+state.error);
+ setText("meterNote",note.join(" · "));
+}
+$("statsRefresh").onclick=()=>run(loadStats);
 $("navStats").onclick=()=>run(()=>switchView("stats"));
 $("statsDay").onchange=()=>run(loadStats);
 $("statsToday").onclick=()=>run(async()=>{$("statsDay").value=localDay();await loadStats()});
@@ -605,8 +624,23 @@ async function init(){
  defaults=(await api("/pricing/defaults")).rates;
  if(backend==="mock")await refresh();else {hide("navHistory",true);hide("navSettings",true);hide("navStats",true);hide("navCustomers",true);hide("navAdmin",true);status("Az éles munkamenetek kalibrálásig le vannak tiltva.");}
 }
+function updateElapsed(){
+ if(!session||session.state!=="active"){setText("sessionElapsed","");return}
+ const secs=Math.max(0,Math.floor((Date.now()-Date.parse(session.started_at))/1000));
+ if(!Number.isFinite(secs))return;
+ setText("sessionElapsed",Math.floor(secs/60)+":"+String(secs%60).padStart(2,"0"));
+}
+document.addEventListener("keydown",event=>{
+ if(event.repeat||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey||busy||view!=="desk"||backend!=="mock")return;
+ if(event.target?.closest("input,textarea,select,[contenteditable=true]"))return;
+ const target=event.key==="F2"&&!session?"start":event.key==="F3"&&!session?"startService":event.key==="F4"&&session?.state==="active"?"stop":event.key==="F8"&&completed&&!$("done").hidden?"print":null;
+ if(!target)return;
+ const button=$(target);if(button.disabled||!button.getClientRects().length)return;
+ event.preventDefault();button.click();
+});
 run(init);
 setInterval(poll,2000);
+setInterval(updateElapsed,1000);
 </script>
 </body>
 </html>
