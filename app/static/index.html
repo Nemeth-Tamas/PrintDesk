@@ -131,7 +131,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 <div class="actions"><button id="saveRates" class="primary">Árlista mentése</button></div><p id="settingsStatus" class="muted" role="status"></p>
 <hr><h2>Mennyiségi kedvezmények</h2><p class="muted">A küszöb az adott méret és szín szerinti elszámolt papírlapok száma (egy- és kétoldalas együtt). A kedvezmény Ft/lap, az adott csoport minden lapjára. A diákkedvezménnyel nem adódik össze.</p>
 <table><thead><tr><th>Típus</th><th>Legalább ennyi lap</th><th>Kedvezmény (Ft/lap)</th><th></th></tr></thead><tbody id="tierRows"></tbody></table>
-<div class="actions"><button id="addTier">+ Új sáv</button><button id="saveTiers" class="primary">Kedvezmények mentése</button></div><p id="tierStatus" role="status" class="muted"></p><hr><h2>Szolgáltatások árai</h2><p class="muted">Üres ár esetén az elszámoláskor kell megadni.</p><table><thead><tr><th>Szolgáltatás</th><th>Egységár (Ft)</th></tr></thead><tbody id="serviceRateRows"></tbody></table><div class="actions"><button id="saveServiceRates" class="primary">Szolgáltatásárak mentése</button></div><p id="serviceRateStatus" class="muted"></p>
+<div class="actions"><button id="addTier">+ Új sáv</button><button id="saveTiers" class="primary">Kedvezmények mentése</button></div><p id="tierStatus" role="status" class="muted"></p><hr><h2>Szolgáltatások árai</h2><p class="muted">Üres ár esetén az elszámoláskor kell megadni. A szkennelés alapértelmezésben ingyenes (0 Ft).</p><table><thead><tr><th>Szolgáltatás</th><th>Egységár (Ft)</th></tr></thead><tbody id="serviceRateRows"></tbody></table><div class="actions"><button id="saveServiceRates" class="primary">Szolgáltatásárak mentése</button></div><p id="serviceRateStatus" class="muted"></p>
 </section>
 <section id="statsView" class="panel" hidden>
 <div class="row"><div><h2>Forgalom és papírfelhasználás</h2><small>Csak lezárt tesztelszámolások · nem teljes nyomtatóforgalom</small></div><div class="row"><input type="date" id="statsDay" aria-label="Statisztika dátuma"><button id="statsToday">Ma</button><button id="statsAll">Összes</button></div></div>
@@ -147,7 +147,7 @@ nav button[aria-current="page"]{background:#263447;color:var(--accent);border-co
 <p id="printerStatus" class="muted"></p><div class="metrics" id="printerMetrics"></div><div id="printerAlerts" class="printer-alerts"></div><div id="printerSupplies"></div><p id="printerWarnings" class="muted"></p><p class="muted">A szintek a nyomtató becslései. Az alkatrészszámok referenciaadatok, nem az aktuálisan beszerelt alkatrész élő azonosítói.</p>
 </section>
 <section id="adminView" class="panel" hidden>
-<h2>Adminisztráció</h2><p id="authStatus" class="warning"></p>
+<h2>Adminisztráció</h2><p id="authStatus" class="muted"></p>
 <div class="admin-grid"><div class="metric"><strong style="font-size:20px">Adatbázis-mentés</strong><p class="muted">Konzisztens SQLite másolat. Ügyféladatokat is tartalmazhat; biztonságos helyen tárold.</p><a class="download" href="/api/admin/backup">SQLite mentés letöltése</a></div>
 <div class="metric"><strong style="font-size:20px">Forgalmi export</strong><p class="muted">Excel-kompatibilis CSV, ügyfélnevek nélkül. Érvénytelenített tételeket is jelöli.</p><a class="download" href="/api/admin/export.csv">CSV letöltése</a></div></div>
 <p class="muted">Érvénytelenítés: az Előzmények lapon, kötelező indokkal. Az eredeti elszámolás nem törlődik. Nem pénztárgépes sztornó.</p>
