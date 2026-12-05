@@ -1,5 +1,6 @@
 """Mock-only HTTP session lifecycle until real hardware calibration."""
 from dataclasses import asdict
+from datetime import date
 from typing import Literal
 from uuid import uuid4
 
@@ -36,6 +37,21 @@ class CheckoutOptions(BaseModel):
     rates: dict[str, int | None] | None = None
     student: bool = False
     reason: str = Field(default="", max_length=500)
+
+
+class CompleteOptions(CheckoutOptions):
+    expected_total: int | None = Field(default=None, ge=0)
+
+
+class VolumeTier(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    min_sheets: int
+    percent: int
+
+
+class VolumeSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tiers: list[VolumeTier] = Field(max_length=30)
 
 
 class TariffSettings(BaseModel):
@@ -100,6 +116,25 @@ def session_router(printer, backend, db_path):
     def update_pricing(options: TariffSettings):
         return {"rates": call(engine.set_rates, options.rates)}
 
+    @router.get("/pricing/volume")
+    def volume_settings():
+        mock_only()
+        return {"tiers": call(engine.tiers), "policy": "best_discount"}
+
+    @router.put("/pricing/volume", dependencies=[Depends(mutation_guard)])
+    def update_volume(options: VolumeSettings):
+        return {"tiers": call(engine.set_tiers, [t.model_dump() for t in options.tiers])}
+
+    @router.get("/sessions/{session_id}/estimate")
+    def estimate(session_id: str, student: bool = False):
+        mock_only()
+        return call(engine.estimate, session_id, student=student)
+
+    @router.get("/statistics")
+    def statistics(day: date | None = None):
+        mock_only()
+        return call(engine.statistics, day.isoformat() if day else None)
+
     @router.get("/sessions/completed")
     def completed(limit: int = 30, offset: int = 0):
         mock_only()
@@ -120,7 +155,7 @@ def session_router(printer, backend, db_path):
         return call(engine.preview, session_id, **options.model_dump())
 
     @router.post("/sessions/{session_id}/complete", dependencies=[Depends(mutation_guard)])
-    def complete(session_id: str, options: CheckoutOptions):
+    def complete(session_id: str, options: CompleteOptions):
         return call(engine.complete, session_id, **options.model_dump())
 
     @router.post("/mock/advance", dependencies=[Depends(mutation_guard)])
