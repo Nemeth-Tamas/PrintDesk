@@ -197,7 +197,7 @@ function updateCustomPreviews(){
   const parts=["simplex","duplex"].map((plex,i)=>{
    const p=$("p_"+g+"_"+plex);
    if(!p||p.value===""||!p.checkValidity())return (i?"Kétoldalas":"Egyoldalas")+": nincs ár";
-   const base=Number(p.value),final=Math.max(0,base-off);
+   const base=Number(p.value),final=Math.max(0,base-Math.max(off,$("student").checked?base*0.15:0));
    return (i?"Kétoldalas":"Egyoldalas")+": "+money(base)+" → "+money(final);
   });
   preview.textContent=parts.join(" · ");
