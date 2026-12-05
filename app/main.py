@@ -9,7 +9,7 @@ from app.printer.backend import create_printer
 from app.session_api import session_router
 from app.printer.snmp import PrinterError
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 printer = create_printer()
 
 app = FastAPI(
@@ -80,7 +80,7 @@ def dashboard():
             <p>Xerox VersaLink C7025</p>
             <p class="status">A szolgáltatás működik</p>
             <p>Fejlesztői üzemmód</p>
-            <small>v0.3.0</small>
+            <small>v0.4.0</small>
         </main>
     </body>
     </html>
