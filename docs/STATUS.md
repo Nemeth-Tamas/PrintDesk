@@ -7,8 +7,8 @@
 
 ## In progress
 
-- [ ] M1.2: Repository initialization
-- [ ] M1.3: Docker application scaffold
+- [x] M1.2: Repository initialization
+- [x] M1.3: Docker application scaffold
 - [ ] M1.4: SNMP printer adapter
 - [ ] M1.5: Mock printer adapter
 
