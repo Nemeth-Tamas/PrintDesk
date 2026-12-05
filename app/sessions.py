@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from app.printer.snmp import CounterSnapshot, PrinterError
 from app.printer.sheets import BillingSnapshot, SheetGroup, sheet_summary
-from app.pricing import quote
+from app.pricing import quote, DEFAULT_RATES, validate_rates
 
 
 class SessionConflict(RuntimeError):
@@ -105,6 +105,11 @@ class SessionEngine:
                     last_snapshot TEXT NOT NULL,
                     end_snapshot TEXT,
                     quantities TEXT
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY, value TEXT NOT NULL
                 )
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(sessions)")}
@@ -220,15 +225,55 @@ class SessionEngine:
             raise SessionConflict("No matching review session")
         return row
 
+    @staticmethod
+    def _rates(db):
+        row = db.execute("SELECT value FROM settings WHERE key='rates'").fetchone()
+        return {**DEFAULT_RATES, **(validate_rates(json.loads(row["value"])) if row else {})}
+
+    def rates(self):
+        with self._transaction() as db:
+            return self._rates(db)
+
+    def set_rates(self, rates):
+        patch = validate_rates(rates)
+        with self._transaction() as db:
+            merged = {**self._rates(db), **patch}
+            db.execute("INSERT INTO settings (key,value) VALUES ('rates',?) "
+                       "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                       (json.dumps(merged, sort_keys=True),))
+            return merged
+
+    def completed(self, limit=30, offset=0):
+        with self._transaction() as db:
+            rows = db.execute(
+                "SELECT id,source_id,updated_at,checkout FROM sessions "
+                "WHERE state='completed' AND checkout IS NOT NULL AND source_id LIKE 'mock:%' "
+                "ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", (limit,offset)
+            ).fetchall()
+            return [{**dict(row), "checkout": json.loads(row["checkout"])} for row in rows]
+
+    def completed_by_id(self, session_id):
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT * FROM sessions WHERE id=? AND state='completed' "
+                "AND checkout IS NOT NULL AND source_id LIKE 'mock:%'", (session_id,)
+            ).fetchone()
+            return self._view(row)
+
+    def _checkout_quote(self, db, row, options):
+        options = dict(options)
+        options["rates"] = {**self._rates(db), **validate_rates(options.get("rates") or {})}
+        return quote(row.get("sheet_summary"), **options)
+
     def preview(self, session_id, **options):
         with self._transaction() as db:
             row = self._view(self._review(db, session_id))
-            return quote(row.get("sheet_summary"), **options)
+            return self._checkout_quote(db, row, options)
 
     def complete(self, session_id, **options):
         with self._transaction() as db:
             row = self._view(self._review(db, session_id))
-            checkout = quote(row.get("sheet_summary"), **options)
+            checkout = self._checkout_quote(db, row, options)
             db.execute(
                 "UPDATE sessions SET state='completed',updated_at=?,checkout=? WHERE id=?",
                 (now(), json.dumps(checkout, sort_keys=True), session_id),
