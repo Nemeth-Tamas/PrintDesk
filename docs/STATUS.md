@@ -25,8 +25,9 @@
   - [x] M3.2: Hungarian operator dashboard and per-session editable rates (48/48 tests, browser lifecycle and 80 mm print preview passed)
   - [x] M3.2a: Automatic quote validation and enhanced thermal slip (48/48 tests and operator acceptance passed)
 - [ ] M4: History, statistics and CSV export
-  - [ ] M4.1: Persistent tariff settings and completed-session reprint (implemented; acceptance pending)
-  - [ ] M4.2: History, statistics and export
+  - [x] M4.1: Persistent tariff settings and completed-session reprint (53/53 tests and server acceptance; full browser tariff/reprint verification pending)
+  - [ ] M4.2: Live estimate, volume discounts and paper statistics (implemented; acceptance pending)
+  - [ ] M4.2a: CSV export, extended reporting and operator shortcuts
 - [ ] M4.3: Dedicated 80 mm thermal printer integration and physical acceptance
 - [ ] M5: Live read-only printer integration
 - [ ] M6: Physical printing acceptance tests
@@ -84,3 +85,7 @@ Operator accepted v0.5.0 dashboard, simulated print/copy lifecycle, 2300 HUF nor
 ## Persistent tariff settings and history (M4.1)
 
 Version 0.6.0 adds Pult / Előzmények / Árlista navigation, larger primary controls and clearer counter emphasis. SQLite settings table persists the eight default tariffs; PUT /api/pricing/defaults validates and merges rate updates transactionally. Session quotes use saved defaults plus explicit overrides. Existing completed checkout JSON stays immutable. GET /api/sessions/completed and GET /api/sessions/completed/{id} retrieve only completed mock-source records with stored checkout data. History supports pagination and browser reprinting using saved data, including after reload. Existing test records are retained and labeled TESZT. Price changes do not alter open review inputs or historical totals; a new review loads current cached defaults. Color duplex rates remain unset unless configured. Acceptance: 53 tests, verify persistent settings after reopening database, browse and reprint an existing test record, verify a newly simulated session uses edited defaults. No statistics/export, real billing, authentication or direct thermal output yet. Keep on trusted internal network.
+
+## Live estimate, discounts and paper statistics (M4.2)
+
+Version 0.7.0 adds server-derived active-session estimates from the last observed counters, a student toggle carried into the current review in the same browser, persistent configurable volume discount tiers (empty by default), and daily/all-time Budapest-date statistics for completed mock transactions. Volume thresholds use billable physical sheets, the highest qualifying tier applies to the whole subtotal, and the best of student or volume discounts wins without stacking. Percentages must increase with unique thresholds. Historic checkout JSON preserves rates, tiers and effective discount. UI submits expected_total on completion to reject changed totals; legacy API clients may omit it. Statistics distinguish raw captured physical sheets from corrected billed sheets, count A4/A3 size marginals where reconcilable, and exclude cancelled/unfinished/out-of-session output. Missing measurements are flagged. They are NOT total device consumption or real revenue. Existing thermal slips display effective discount type, including volume. Estimates unavailable on ambiguity, unset rates or errors; live physical operations remain disabled. Seven new unit tests (60 cumulative); browser and server acceptance pending. CSV export and direct thermal printer integration remain pending. Preferred thermal integration: server-side local print queue/CUPS or restricted ESC/POS adapter depending on device model, connection and protocol; USB Windows-only requires a local agent or shared queue. Persist print attempts separately from checkout and support explicit reprints, no blind retries after ambiguous delivery. No device chosen or print transport implemented yet.
