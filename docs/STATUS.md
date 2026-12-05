@@ -15,7 +15,8 @@
 ## Upcoming
 
 - [ ] M2: Session engine and persistence
-  - [ ] M2.1: SQLite state machine (implemented; echo1 acceptance pending)
+  - [x] M2.1: SQLite state machine (20/20 cumulative tests and persistent mixed-session simulation passed)
+  - [ ] M2.1a: Duplex/sheet counter discovery and pricing data model
   - [ ] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards
 - [ ] M3: Pricing engine and Hungarian dashboard
 - [ ] M4: History, statistics and CSV export
@@ -43,3 +44,7 @@ Acceptance: execute `docker compose exec -T printdesk python - < tests/test_snmp
 ## Session persistence (M2.1)
 
 `app/sessions.py` stores raw baseline, last-observed and ending snapshots plus derived quantities in SQLite. An immediate write transaction and partial unique index enforce one open session across connections. States implemented: active, review, cancelled; completed is reserved for pricing/checkout. Explicit cancellation retains the audit record. Stale IDs, source changes, counter regression and inconsistent deltas reject transitions; failed reads leave the previous record intact. `stop()` is a low-level freeze operation, not a printer idle guarantee. Physical finalization checks are deferred to M2.2/M5. Counter stream identity is passed by the caller; a future API must give each volatile mock instance a fresh identity and use a verified stable device identity for hardware. The engine is not yet attached to the HTTP application. Acceptance: rebuild and run `docker compose exec -T printdesk python - < tests/test_sessions.py` plus existing suites. Tests use temporary SQLite databases and never contact the printer.
+
+## Duplex pricing requirement (M2.1a)
+
+Confirmed A4 monochrome tariff is per physical sheet: 50 HUF simplex, 60 HUF duplex. Do not equate impressions with billable sheets. The original Xerox walk exposes overall sheets/duplex at value OID prefix `.1.3.6.1.4.1.253.8.53.13.2.1.6.1.20` suffixes 38,39; black printed impressions/sheets/duplex/large sheets at 7,8,9,10; printed sheets/duplex at 15,16; color printed impressions/sheets/duplex/large sheets at 29,30,31,32. Copy counters use `.1.3.6.1.4.1.253.8.53.13.2.1.6.103.20` suffixes 3,4,5,6 (black), 15,16 (all sheets/duplex), 25,26,27,28 (color). Initial lifetime total 425065 impressions vs 350189 sheets + 74871 duplex = 425060, a difference of 5; do not enforce equality on absolute lifetime readings. Color-specific sheet/impression counts also differ, potentially due to mixed-color classification. Large sheets and duplex sheets are separate marginals, not an exact size-by-duplex cross-tab. Collect raw counters and derive only unambiguous session counts; for ambiguous jobs require operator allocation or verified job-level metadata. Keep rates configurable and preserve impression counts for auditing. Physical calibration pending (including mixed color, odd-length duplex, and A3 duplex). M2.2 deferred until sheet-count model is addressed. No billing code changes yet.
