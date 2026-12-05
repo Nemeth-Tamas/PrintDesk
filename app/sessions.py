@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
 import sqlite3
+import time
 from uuid import uuid4
 
 from app.printer.snmp import CounterSnapshot, PrinterError
@@ -173,12 +174,22 @@ class SessionEngine:
             raise SessionConflict("Counter source changed; cancel or investigate session")
         return row
 
-    def _capture(self, session_id, finish):
+    def _capture(self, session_id, finish, settle_seconds=None):
         with self._transaction() as db:
             row = self._active(db, session_id)
             end = self._read()
             session_delta(decode(row["last_snapshot"]), end)
             quantities = session_delta(decode(row["start_snapshot"]), end)
+            if settle_seconds is not None:
+                time.sleep(settle_seconds)
+                second = self._read()
+                session_delta(end, second)
+                first_data, second_data = asdict(end), asdict(second)
+                for data in (first_data, second_data):
+                    data.get("impressions", data).pop("timestamp")
+                if first_data != second_data:
+                    raise SessionConflict("Counters still changing; finish again when printing stops")
+                end = second
             db.execute("""
                 UPDATE sessions SET state=?, updated_at=?, last_snapshot=?,
                     end_snapshot=?, quantities=? WHERE id=?
@@ -192,6 +203,12 @@ class SessionEngine:
     def stop(self, session_id):
         """Freeze the current snapshot. Caller must ensure printing has finished."""
         return self._capture(session_id, finish=True)
+
+    def stop_stable(self, session_id, *, settle_seconds=2):
+        """Freeze only after two matching reads; not a hardware idle guarantee."""
+        if not 0 <= settle_seconds <= 10:
+            raise ValueError("Invalid settling interval")
+        return self._capture(session_id, finish=True, settle_seconds=settle_seconds)
 
     def cancel(self, session_id):
         """Explicitly abandon an open session without deleting its audit record."""
