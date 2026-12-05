@@ -14,13 +14,15 @@
 
 ## Upcoming
 
-- [ ] M2: Session engine and persistence
+- [x] M2: Session engine and persistence (mock mode accepted)
   - [x] M2.1: SQLite state machine (20/20 cumulative tests and persistent mixed-session simulation passed)
   - [x] M2.1a: Duplex/sheet counter discovery (all 23 queried values returned)
   - [x] M2.1b: Extended 29-counter snapshot and sheet allocation (27/27 tests and live counter verification passed)
   - [x] M2.1c: Sheet-aware session persistence and simulator (34/34 tests and duplex persistence passed)
-  - [ ] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards (implemented for mock; acceptance pending)
+  - [x] M2.2: HTTP session lifecycle, counter-source identity and finalization safeguards (38/38 tests and HTTP acceptance passed)
 - [ ] M3: Pricing engine and Hungarian dashboard
+  - [ ] M3.1: Pricing engine, quote and persistent checkout (implemented; acceptance pending)
+  - [ ] M3.2: Hungarian operator dashboard and editable rates
 - [ ] M4: History, statistics and CSV export
 - [ ] M5: Live read-only printer integration
 - [ ] M6: Physical printing acceptance tests
@@ -62,3 +64,7 @@ Both printer backends now expose `read_billing()`. Mock `advance_sheets()` accep
 ## Session HTTP API (M2.2)
 
 Version 0.3.0 exposes mock-only current/start/observe/stop/cancel and simulator advance endpoints, using `/data/sessions.db` (overridable via PRINTDESK_DB). Every mutating request requires `X-PrintDesk-Action: 1` as a basic cross-origin form submission safeguard; it is not authentication. Mock process identity changes on restart, preventing active sessions from silently continuing with reset mock counters; cancellation remains possible. Stop requires explicit `printing_finished: true` and two identical raw counter samples separated by two seconds, excluding timestamps. A changing or unavailable counter stream rejects finalization without changing the saved active session. Stable counters do not establish physical idle; live mutation endpoints are disabled entirely until device identity and physical finalization are verified. No completed/paid transition or pricing yet. Acceptance: six regression suites (38 tests) plus HTTP lifecycle exercise in mock mode, canceling the test session after verification. Dashboard still scaffold. No production billing.
+
+## Pricing and checkout (M3.1)
+
+Version 0.4.0 adds eight per-sheet price categories. Defaults: A4 BW simplex/duplex 50/60, A3 BW 70/80, A4 color simplex 500, A3 color simplex 1000 HUF. Color duplex prices are unset and must be explicitly supplied for nonzero quantities. A3 and color defaults are provisional; all rates can be overridden per quote. Student discount 15%, rounded once to nearest whole HUF half-up; cash-register rounding/payment is out of scope. No prepaid discount handling. Ambiguous or inconsistent counters require all eight manually entered quantities and a reason; changing detected quantities also requires a reason. Raw snapshots stay unchanged. SQLite migration adds a nullable checkout JSON column; completion atomically persists the calculated quote and releases the open session. Duplicate completion is rejected. Mock records remain identified by mock source IDs; no real billing enabled. GET /api/pricing/defaults, POST /api/sessions/{id}/quote and /complete (same mutation header and mock guard). Quote is non-persistent; defaults are not yet editable persistently. Acceptance: seven suites (48 tests) and HTTP checkout exercise. No UI beyond scaffold, no receipt/payment integration.
