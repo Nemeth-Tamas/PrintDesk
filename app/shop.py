@@ -2,7 +2,7 @@
 from app.pricing import PricingError, validate_custom
 
 SERVICE_DEFAULTS = {
-    "scan": {"name": "Szkennelés", "unit": "oldal", "rate": None},
+    "scan": {"name": "Szkennelés", "unit": "oldal", "rate": 0},
     "laminate_a4": {"name": "A4 laminálás", "unit": "db", "rate": None},
     "laminate_a3": {"name": "A3 laminálás", "unit": "db", "rate": None},
     "binding": {"name": "Kötés / spirálozás", "unit": "db", "rate": None},
