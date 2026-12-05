@@ -63,12 +63,13 @@ class SNMPPrinter:
             retries=int(os.getenv("SNMP_RETRIES", "1")),
         )
 
-    def read(self):
+    def read_values(self, oids):
+        oids = tuple(oids)
         command = [
             "snmpget", "-v2c", "-c", self.community, "-Oqv",
             "-t", str(self.timeout), "-r", str(self.retries),
             f"udp:{self.host}:{self.port}",
-            *(f"{BASE}.{suffix}" for suffix in SUFFIXES),
+            *oids,
         ]
         try:
             result = subprocess.run(
@@ -81,12 +82,15 @@ class SNMPPrinter:
         if result.returncode:
             raise PrinterError("SNMP request failed")
         lines = result.stdout.splitlines()
-        if len(lines) != len(SUFFIXES) or any(
+        if len(lines) != len(oids) or any(
             re.fullmatch(r"[0-9]+", line.strip()) is None for line in lines
         ):
             raise PrinterError("Missing or nonnumeric SNMP counters")
+        return tuple(int(line) for line in lines)
+
+    def read(self):
         return CounterSnapshot(
-            *(int(line) for line in lines),
+            *self.read_values(f"{BASE}.{suffix}" for suffix in SUFFIXES),
             timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
