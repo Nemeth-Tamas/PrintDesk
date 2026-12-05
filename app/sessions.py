@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from app.printer.snmp import CounterSnapshot, PrinterError
 from app.printer.sheets import BillingSnapshot, SheetGroup, sheet_summary
+from app.pricing import quote
 
 
 class SessionConflict(RuntimeError):
@@ -106,6 +107,9 @@ class SessionEngine:
                     quantities TEXT
                 )
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(sessions)")}
+            if "checkout" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN checkout TEXT")
             db.execute("""
                 CREATE UNIQUE INDEX IF NOT EXISTS one_open_session
                 ON sessions ((1)) WHERE state IN ('active','review')
@@ -136,7 +140,7 @@ class SessionEngine:
         if row is None:
             return None
         result = dict(row)
-        for key in ("start_snapshot", "last_snapshot", "end_snapshot", "quantities"):
+        for key in ("start_snapshot", "last_snapshot", "end_snapshot", "quantities", "checkout"):
             if result[key] is not None:
                 result[key] = json.loads(result[key])
         if "impressions" in result["start_snapshot"]:
@@ -209,6 +213,29 @@ class SessionEngine:
         if not 0 <= settle_seconds <= 10:
             raise ValueError("Invalid settling interval")
         return self._capture(session_id, finish=True, settle_seconds=settle_seconds)
+
+    def _review(self, db, session_id):
+        row = self._open(db)
+        if row is None or row["id"] != session_id or row["state"] != "review":
+            raise SessionConflict("No matching review session")
+        return row
+
+    def preview(self, session_id, **options):
+        with self._transaction() as db:
+            row = self._view(self._review(db, session_id))
+            return quote(row.get("sheet_summary"), **options)
+
+    def complete(self, session_id, **options):
+        with self._transaction() as db:
+            row = self._view(self._review(db, session_id))
+            checkout = quote(row.get("sheet_summary"), **options)
+            db.execute(
+                "UPDATE sessions SET state='completed',updated_at=?,checkout=? WHERE id=?",
+                (now(), json.dumps(checkout, sort_keys=True), session_id),
+            )
+            return self._view(db.execute(
+                "SELECT * FROM sessions WHERE id=?", (session_id,)
+            ).fetchone())
 
     def cancel(self, session_id):
         """Explicitly abandon an open session without deleting its audit record."""
