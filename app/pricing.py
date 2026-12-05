@@ -11,6 +11,15 @@ KEYS = tuple(f"{size}_{color}_{plex}" for size in ("a4", "a3")
 DEFAULT_RATES = dict(zip(KEYS, (50, 60, 500, None, 70, 80, 1000, None)))
 
 
+def validate_rates(rates):
+    if not isinstance(rates, dict) or set(rates) - set(KEYS):
+        raise PricingError("Unknown rate category")
+    for price in rates.values():
+        if price is not None and (type(price) is not int or not 0 <= price <= 1000000):
+            raise PricingError("Invalid HUF rate")
+    return dict(rates)
+
+
 def detected_quantities(summary):
     if not summary or summary["requires_review"]:
         return None
@@ -45,12 +54,8 @@ def quote(summary, *, quantities=None, rates=None, student=False, reason=""):
         raise PricingError("Manual quantities require a correction reason")
     if rates is None:
         rates = {}
-    if not isinstance(rates, dict) or set(rates) - set(KEYS):
-        raise PricingError("Unknown rate category")
-    prices = {**DEFAULT_RATES, **rates}
+    prices = {**DEFAULT_RATES, **validate_rates(rates)}
     for key, price in prices.items():
-        if price is not None and (type(price) is not int or not 0 <= price <= 1000000):
-            raise PricingError("Invalid HUF rate")
         if price is None and quantities[key]:
             raise PricingError(f"Missing rate: {key}")
     lines = {k: quantities[k] * (prices[k] or 0) for k in KEYS}
