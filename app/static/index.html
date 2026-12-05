@@ -488,8 +488,9 @@ function renderMeter(m){
   " · Utolsó sikeres lekérdezés: "+stamp(state?.last_success));
  const cards=[["Felhasznált papír",m.sheets+" lap"],["Nyomtatott oldalak",m.impressions],["A4 papír",m.a4_sheets+" lap"],["A3 papír",m.a3_sheets+" lap"],["Kétoldalas lapok",m.duplex],["Fekete-fehér oldal",m.bw],["Színes oldal",m.color],["Besorolatlan papír",m.unclassified_sheets+" lap"]];
  $("meterMetrics").replaceChildren();
- for(const [label,value] of cards){const box=node("div");box.className="metric";box.append(node("small",label),node("strong",valid?String(value):"—"));$("meterMetrics").append(box)}
+ for(const [label,value] of cards){const box=node("div");box.className="metric";box.append(node("small",label),node("strong",valid&&m.covered?String(value):"—"));$("meterMetrics").append(box)}
  const note=["Mérés kezdete: "+stamp(state?.first_seen),"Lekérdezés: "+m.interval+" mp","Átfedő napokhoz nem hozzárendelhető lapok (összesen): "+m.cross_day_sheets,"Hosszabb mérési szünetek a kiválasztott időszakban: "+m.gaps,"Számláló-visszaállások (összesen): "+(state?.resets??0),"A4/A3 besorolás fizikai kalibrálás előtt tájékoztató jellegű."];
+ if(!m.covered)note.push("A kiválasztott időszakra nincs mérési lefedettség.");
  if(state?.error)note.push("Legutóbbi hiba: "+state.error);
  setText("meterNote",note.join(" · "));
 }
