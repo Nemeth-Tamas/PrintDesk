@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.printer.backend import MockPrinter
 from app.printer.snmp import PrinterError
 from app.sessions import SessionEngine, SessionConflict
+from app.pricing import DEFAULT_RATES, PricingError
 
 
 class ConfirmStop(BaseModel):
@@ -29,6 +30,14 @@ class Simulation(BaseModel):
     service: Literal["printing", "copying"] = "printing"
 
 
+class CheckoutOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    quantities: dict[str, int] | None = None
+    rates: dict[str, int | None] | None = None
+    student: bool = False
+    reason: str = Field(default="", max_length=500)
+
+
 def session_router(printer, backend, db_path):
     router = APIRouter(prefix="/api")
     engine = SessionEngine(db_path, printer, f"mock:{uuid4()}", sheet_aware=True)
@@ -44,6 +53,8 @@ def session_router(printer, backend, db_path):
     def call(function, *args, **kwargs):
         try:
             return function(*args, **kwargs)
+        except PricingError as exc:
+            raise HTTPException(422, str(exc)) from None
         except SessionConflict as exc:
             raise HTTPException(409, str(exc)) from None
         except PrinterError as exc:
@@ -74,6 +85,19 @@ def session_router(printer, backend, db_path):
     @router.post("/sessions/{session_id}/cancel", dependencies=[Depends(mutation_guard)])
     def cancel(session_id: str):
         return call(engine.cancel, session_id)
+
+    @router.get("/pricing/defaults")
+    def pricing_defaults():
+        return {"rates": DEFAULT_RATES, "currency": "HUF", "unit": "sheet",
+                "student_discount_percent": 15}
+
+    @router.post("/sessions/{session_id}/quote", dependencies=[Depends(mutation_guard)])
+    def preview(session_id: str, options: CheckoutOptions):
+        return call(engine.preview, session_id, **options.model_dump())
+
+    @router.post("/sessions/{session_id}/complete", dependencies=[Depends(mutation_guard)])
+    def complete(session_id: str, options: CheckoutOptions):
+        return call(engine.complete, session_id, **options.model_dump())
 
     @router.post("/mock/advance", dependencies=[Depends(mutation_guard)])
     def advance(simulation: Simulation):
