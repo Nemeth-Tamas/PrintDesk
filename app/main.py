@@ -1,10 +1,15 @@
 import os
+from dataclasses import asdict
 from datetime import datetime, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 
-VERSION = "0.1.0"
+from app.printer.backend import create_printer
+from app.printer.snmp import PrinterError
+
+VERSION = "0.2.0"
+printer = create_printer()
 
 app = FastAPI(
     title="CELLNET PrintDesk",
@@ -20,6 +25,18 @@ def health():
         "version": VERSION,
         "printer_backend": os.getenv("PRINTER_BACKEND", "mock"),
         "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/api/printer/counters")
+def printer_counters():
+    try:
+        snapshot = printer.read()
+    except PrinterError:
+        raise HTTPException(status_code=503, detail="Printer counters unavailable") from None
+    return {
+        "backend": os.getenv("PRINTER_BACKEND", "mock"),
+        "counters": asdict(snapshot),
     }
 
 
@@ -60,7 +77,7 @@ def dashboard():
             <p>Xerox VersaLink C7025</p>
             <p class="status">A szolgáltatás működik</p>
             <p>Fejlesztői üzemmód</p>
-            <small>v0.1.0</small>
+            <small>v0.2.0</small>
         </main>
     </body>
     </html>
