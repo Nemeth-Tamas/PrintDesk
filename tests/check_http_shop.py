@@ -25,7 +25,7 @@ def request(path, method="GET", body=None, raw=False):
 
 
 health = request("/api/health")
-assert health["version"] == "0.8.1" and health["printer_backend"] == "mock"
+assert health["version"] == "0.9.0" and health["printer_backend"] == "mock"
 assert request("/api/sessions/current")["session"] is None, "Finish or cancel the existing session yourself before acceptance."
 assert set(request("/api/services")["catalog"]) == {"scan", "laminate_a4", "laminate_a3", "binding"}
 before = request("/api/statistics")
