@@ -21,35 +21,34 @@ class LiveTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_confirm_and_expected_total(self):
+    def test_automatic_quote_and_expected_total(self):
         sid = self.live.start()["id"]
         self.printer.advance_sheets(a4_bw_duplex=1)
         self.live.stop_stable(sid)
-        with self.assertRaises(PricingError):
-            self.live.preview(sid)
-        q = self.live.preview(sid,classification_confirmed=True)
+        q = self.live.preview(sid)
         self.assertEqual(q["total"],60)
         with self.assertRaises(SessionConflict):
-            self.live.complete(sid,classification_confirmed=True)
-        self.assertEqual(self.live.complete(sid,classification_confirmed=True,
+            self.live.complete(sid)
+        self.assertEqual(self.live.complete(sid,
                          expected_total=60)["checkout"]["total"],60)
 
-    def test_odd_color_classification_manual_correction(self):
+    def test_odd_color_classification_follows_meter(self):
         sid = self.live.start()["id"]
         self.printer.advance_sheets(a4_color=1,a4_color_duplex=1)
         self.live.stop_stable(sid)
-        q = dict.fromkeys(KEYS,0)
-        q["a4_bw_simplex"], q["a4_bw_duplex"] = 1,1
-        self.assertEqual(self.live.preview(sid,classification_confirmed=True,
-            quantities=q,reason="Actually monochrome")["total"],110)
+        q = self.live.preview(sid,rates={"a4_color_duplex":600})
+        self.assertEqual(q["quantities"]["a4_color_simplex"],1)
+        self.assertEqual(q["quantities"]["a4_color_duplex"],1)
+        self.assertEqual(q["total"],1100)
+        self.assertEqual(q["color_classification_policy"],"printer_counters")
 
     def test_unverified_a3_requires_reason(self):
         sid = self.live.start()["id"]
         self.printer.advance_sheets(a3_bw=1)
         self.live.stop_stable(sid)
         with self.assertRaises(PricingError):
-            self.live.preview(sid,classification_confirmed=True)
-        self.assertEqual(self.live.preview(sid,classification_confirmed=True,
+            self.live.preview(sid,)
+        self.assertEqual(self.live.preview(sid,
             reason="A3 checked physically")["total"],70)
 
     def test_color_copy_requires_reason(self):
@@ -57,8 +56,8 @@ class LiveTests(unittest.TestCase):
         self.printer.advance_sheets(a4_color=1,service="copying")
         self.live.stop_stable(sid)
         with self.assertRaises(PricingError):
-            self.live.preview(sid,classification_confirmed=True)
-        self.assertEqual(self.live.preview(sid,classification_confirmed=True,
+            self.live.preview(sid,)
+        self.assertEqual(self.live.preview(sid,
             reason="Color copy checked")["total"],500)
 
     def test_separate_history_and_revenue(self):
@@ -89,7 +88,7 @@ class LiveTests(unittest.TestCase):
             restarted.observe(sid)
         self.printer.advance_sheets(a4_bw=1)
         self.live.stop_stable(sid)
-        self.assertEqual(restarted.preview(sid,classification_confirmed=True)["total"],50)
+        self.assertEqual(restarted.preview(sid,)["total"],50)
 
     def test_service_offline(self):
         self.printer.set_online(False)
