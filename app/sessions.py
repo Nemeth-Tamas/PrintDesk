@@ -93,6 +93,8 @@ class SessionEngine:
         self.path = str(path)
         self.printer = printer
         self.source_id = source_id
+        self.live = source_id.startswith("live:")
+        self.source_pattern = "live:%" if self.live else "mock:%"
         self.sheet_aware = sheet_aware
         with self._transaction() as db:
             db.execute("""
@@ -186,6 +188,16 @@ class SessionEngine:
             if self._open(db) is not None:
                 raise SessionConflict("An unfinished session already exists")
             snapshot = self._read()
+            if self.live:
+                time.sleep(2)
+                second = self._read()
+                session_delta(snapshot, second)
+                first_data, second_data = asdict(snapshot), asdict(second)
+                for data in (first_data, second_data):
+                    data.get("impressions", data).pop("timestamp")
+                if first_data != second_data:
+                    raise SessionConflict("Counters still changing; wait for printer idle")
+                snapshot = second
             session_id = str(uuid4())
             db.execute("""
                 INSERT INTO sessions
@@ -257,6 +269,8 @@ class SessionEngine:
         row = self._open(db)
         if row is None or row["id"] != session_id or row["state"] != "review":
             raise SessionConflict("No matching review session")
+        if row["source_id"].startswith("live:") != self.live:
+            raise SessionConflict("Session belongs to a different billing mode; cancel or switch mode")
         return row
 
     @staticmethod
@@ -358,7 +372,7 @@ class SessionEngine:
         reason = clean_text(reason, 500)
         with self._transaction() as db:
             row = db.execute("SELECT id FROM sessions WHERE id=? AND state='completed' "
-                             "AND source_id LIKE 'mock:%' AND checkout IS NOT NULL", (session_id,)).fetchone()
+                             "AND source_id LIKE ? AND checkout IS NOT NULL", (session_id,self.source_pattern)).fetchone()
             if row is None:
                 raise SessionConflict("Completed transaction not found")
             if db.execute("SELECT 1 FROM voids WHERE session_id=?", (session_id,)).fetchone():
@@ -369,20 +383,20 @@ class SessionEngine:
 
     def statistics(self, day=None):
         """Completed mock sessions only; paper is raw captured use, not billed sheets."""
-        params = []
+        params = [self.source_pattern]
         condition = ""
         if day is not None:
             start = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=ZoneInfo("Europe/Budapest"))
             end = start + timedelta(days=1)
             condition = " AND updated_at>=? AND updated_at<?"
-            params = [d.astimezone(timezone.utc).isoformat() for d in (start, end)]
+            params += [d.astimezone(timezone.utc).isoformat() for d in (start, end)]
         result = dict(transactions=0, revenue=0, discounts=0, billed_sheets=0,
                       physical_sheets=0, duplex_sheets=0, impressions=0,
                       a4_sheets=0, a3_sheets=0, unclassified_sheets=0,
                       missing_measurements=0, service_revenue=0, voided_transactions=0)
         with self._transaction() as db:
             rows = db.execute("SELECT * FROM sessions WHERE state='completed' "
-                              "AND checkout IS NOT NULL AND source_id LIKE 'mock:%'" + condition, params)
+                              "AND checkout IS NOT NULL AND source_id LIKE ?" + condition, params)
             for raw in rows:
                 row = self._view(raw)
                 c = row["checkout"]
@@ -414,14 +428,14 @@ class SessionEngine:
                     result["a4_sheets"] += s["sheets"] - large
                 else:
                     result["unclassified_sheets"] += s["sheets"]
-        return {"day": day, "scope": "completed_mock_sessions", **result}
+        return {"day": day, "scope": "completed_live_sessions" if self.live else "completed_mock_sessions", **result}
 
     def completed(self, limit=30, offset=0):
         with self._transaction() as db:
             rows = db.execute(
                 "SELECT id,source_id,updated_at,checkout,kind FROM sessions "
-                "WHERE state='completed' AND checkout IS NOT NULL AND source_id LIKE 'mock:%' "
-                "ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", (limit,offset)
+                "WHERE state='completed' AND checkout IS NOT NULL AND source_id LIKE ? "
+                "ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", (self.source_pattern,limit,offset)
             ).fetchall()
             return [{**dict(row), "checkout": json.loads(row["checkout"]),
                      "void": self._void(db, row["id"])} for row in rows]
@@ -435,7 +449,7 @@ class SessionEngine:
         with self._transaction() as db:
             row = db.execute(
                 "SELECT * FROM sessions WHERE id=? AND state='completed' "
-                "AND checkout IS NOT NULL AND source_id LIKE 'mock:%'", (session_id,)
+                "AND checkout IS NOT NULL AND source_id LIKE ?", (session_id,self.source_pattern)
             ).fetchone()
             result = self._view(row)
             if result is not None and self._void(db, session_id):
@@ -444,6 +458,7 @@ class SessionEngine:
 
     def _checkout_quote(self, db, row, options):
         options = dict(options)
+        confirmed = options.pop("classification_confirmed", False)
         customer_id = options.pop("customer_id", None)
         items = options.pop("items", None)
         customer = None
@@ -459,6 +474,18 @@ class SessionEngine:
         options["rates"] = {**self._rates(db), **validate_rates(options.get("rates") or {})}
         options["tiers"] = self._tiers(db)
         result = quote(row.get("sheet_summary"), **options)
+        if self.live and row["kind"] == "print":
+            groups = row.get("sheet_summary", {}).get("groups", {})
+            unverified = (any(g["large"] for g in groups.values()) or
+                          bool(groups.get("copying_color", {}).get("sheets", 0)) or
+                          any(result["quantities"][k] for k in KEYS if k.startswith("a3_")))
+            if row["state"] == "review":
+                if confirmed is not True:
+                    raise PricingError("Confirm physical sheet and color classification")
+                if unverified and not options.get("reason", "").strip():
+                    raise PricingError("Unverified A3 or color copying requires a review reason")
+            result["classification_confirmed"] = confirmed
+            result["unverified_category"] = unverified
         services = service_lines(items, self._catalog(db))
         if row["kind"] == "service" and not services:
             raise PricingError("Add at least one service item")
@@ -480,6 +507,8 @@ class SessionEngine:
         with self._transaction() as db:
             row = self._view(self._review(db, session_id))
             checkout = self._checkout_quote(db, row, options)
+            if self.live and expected_total is None:
+                raise SessionConflict("Expected total required for live checkout")
             if expected_total is not None and checkout["total"] != expected_total:
                 raise SessionConflict("Price changed; recalculate before completing")
             db.execute(
