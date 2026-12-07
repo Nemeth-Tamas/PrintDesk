@@ -19,8 +19,10 @@ from app.printer.snmp import PrinterError
 from app.printer.health import hardware_health
 from app.printer.meter import PhysicalMeter
 
-VERSION = "0.9.0"
+VERSION = "1.0.0"
 printer = create_printer()
+BACKEND = os.getenv("PRINTER_BACKEND", "mock")
+LIVE_ENABLED = BACKEND == "snmp" and os.getenv("PRINTDESK_LIVE_BILLING", "0") == "1"
 AUTH_USER = os.getenv("PRINTDESK_AUTH_USER", "")
 AUTH_PASSWORD = os.getenv("PRINTDESK_AUTH_PASSWORD", "")
 if bool(AUTH_USER) != bool(AUTH_PASSWORD):
@@ -62,8 +64,7 @@ app = FastAPI(
     title="CELLNET PrintDesk",
     version=VERSION,
 )
-app.include_router(session_router(printer, os.getenv("PRINTER_BACKEND", "mock"),
-                                  DB_PATH))
+app.include_router(session_router(printer, BACKEND, DB_PATH, live_enabled=LIVE_ENABLED))
 
 
 @app.middleware("http")
@@ -94,7 +95,8 @@ def health():
         "service": "printdesk",
         "auth_enabled": bool(AUTH_USER),
         "version": VERSION,
-        "printer_backend": os.getenv("PRINTER_BACKEND", "mock"),
+        "printer_backend": BACKEND,
+        "live_billing": LIVE_ENABLED,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
