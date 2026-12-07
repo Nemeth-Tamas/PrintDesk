@@ -109,7 +109,7 @@ kbd{font:11px system-ui,sans-serif;opacity:.7;border:1px solid currentColor;bord
 <section id="simulate" class="panel" hidden><details><summary>Fejlesztői eszközök – nyomtatás szimulálása</summary><div class="sim-grid" id="simFields"></div><div class="row"><select id="service" aria-label="Művelet"><option value="printing">Nyomtatás</option><option value="copying">Másolás</option></select><button id="advance">Szimulálás</button></div></details></section>
 <section id="review" class="panel" hidden>
 <h2 id="reviewTitle">Elszámolás</h2><p class="muted" id="reviewHint">Mennyiség: fizikai papírlap. Az egységárak ehhez a munkamenethez módosíthatók.</p>
-<div id="liveReview" class="warning" hidden><label><input id="classificationConfirmed" type="checkbox"> Ellenőriztem a lapok méretét, színét és az egy-/kétoldalas mennyiségeket.</label><small style="display:block;margin-top:6px">A nyomtató fekete-fehér dokumentumot is színesként számolhat. A3 és színes másolás esetén add meg az ellenőrzés okát is.</small></div><div id="manualWarning" class="warning" hidden>Az automatikus besorolás nem egyértelmű. Ellenőrizd és add meg mind a nyolc mennyiséget, majd írd le az eltérés okát.</div>
+<div id="liveReview" class="warning" hidden>A3 vagy színes másolás: még nem kalibrált kategória. Ellenőrizd a mennyiségeket, és add meg az ellenőrzés okát.</div><div id="manualWarning" class="warning" hidden>Az automatikus besorolás nem egyértelmű. Ellenőrizd és add meg mind a nyolc mennyiséget, majd írd le az eltérés okát.</div>
 <div id="printReview"><table><thead><tr><th>Típus</th><th>Lap</th><th>Ft/lap</th><th>Összeg</th></tr></thead><tbody id="priceRows"></tbody></table></div>
 <details id="extrasPanel"><summary>+ Szolgáltatások / egyéb tételek</summary><p class="muted">Szkennelés, laminálás, kötés vagy egyedi tétel. Az egységár módosítható.</p><div id="extraRows"></div><button id="addExtra">+ Tétel hozzáadása</button></details>
 <details id="customerPanel"><summary>Ügyfél kiválasztása (opcionális)</summary><div class="row"><select id="checkoutCustomer" aria-label="Ügyfél"><option value="">Alkalmi ügyfél</option></select><button id="reloadCustomers">Ügyfelek betöltése</button></div><small id="customerApplied" class="muted">Nincs ügyfél kiválasztva.</small></details>
@@ -215,13 +215,14 @@ function buildReview(row){
  setText("reviewHint",row.kind==="service"?"Válaszd ki a szolgáltatást, mennyiséget és árat.":"Mennyiség: fizikai papírlap. Az egységárak ehhez a munkamenethez módosíthatók.");
  hide("printReview",row.kind==="service");hide("studentRow",row.kind==="service");hide("customPanel",row.kind==="service");
  const data=detected(row.sheet_summary);hide("manualWarning",!!data);
- hide("liveReview",!liveEnabled||row.kind==="service");$("classificationConfirmed").checked=false;
+ const gs=Object.values(row.sheet_summary?.groups||{});
+ hide("liveReview",!liveEnabled||row.kind==="service"||!(gs.some(g=>g.large>0)||row.sheet_summary?.groups?.copying_color?.sheets>0));
  $("priceRows").replaceChildren();
  for(const k of keys){
   const tr=node("tr"),q=numberInput("q_"+k,data?data[k]:null,100000),p=numberInput("p_"+k,defaults[k],1000000);
   q.setAttribute("aria-label",labels[k]+" mennyiség");p.setAttribute("aria-label",labels[k]+" egységár");
   const qt=node("td"),pt=node("td"),lt=node("td","—");lt.id="l_"+k;qt.append(q);pt.append(p);tr.append(node("td",labels[k]),qt,pt,lt);$("priceRows").append(tr);
-  q.addEventListener("input",()=>{$("classificationConfirmed").checked=false;invalidate()});p.addEventListener("input",invalidate);
+  q.addEventListener("input",invalidate);p.addEventListener("input",invalidate);
  }
  $("customFields").replaceChildren();$("customPanel").open=false;
  for(const [g,label] of Object.entries(groups)){
@@ -253,7 +254,7 @@ function updateCustomPreviews(){
 function render(){
  const row=session,s=row?.sheet_summary,active=row?.state==="active",review=row?.state==="review";
  hide("idle",!!row||!(backend==="mock"||liveEnabled));hide("counts",!row||row.kind==="service");hide("simulate",!active||backend!=="mock");hide("review",!review);
- hide("stop",!active);hide("cancelService",!review||row.kind!=="service");hide("livePrice",!active);
+ hide("stop",!active);hide("cancelService",!review);hide("livePrice",!active);
  if(active&&activeStudentId!==row.id){activeStudentId=row.id;$("liveStudent").checked=false;$("estimateTotal").textContent="—";}
  if(row){
   setText("phase",active?"Számlálás folyamatban":"Nyomtatás befejezve");
@@ -296,7 +297,7 @@ function readOptions(){
  }
  const custom_discounts={};
  for(const g of Object.keys(groups)){const el=$("custom_"+g);if(!el.checkValidity())throw Error("Érvénytelen egyedi kedvezmény.");if(el.value!=="")custom_discounts[g]=Number(el.value)}
- return {quantities,rates,custom_discounts,classification_confirmed:$("classificationConfirmed").checked,student:$("student").checked,reason:$("reason").value,customer_id:$("checkoutCustomer").value||null,items:readExtras()};
+ return {quantities,rates,custom_discounts,student:$("student").checked,reason:$("reason").value,customer_id:$("checkoutCustomer").value||null,items:readExtras()};
 }
 $("start").onclick=()=>run(async()=>{if(liveEnabled&&!confirm("A Xerox üresjáratban van, és nincs másik folyamatban lévő munka?"))return;session=await api("/sessions/start","POST");sourceMatches=true;hide("done",true);render();await updateEstimate();status("Számlálás elindítva")});
 $("startService").onclick=()=>run(async()=>{serviceCatalog=(await api("/services")).catalog;defaults=(await api("/pricing/defaults")).rates;session=await api("/sessions/service","POST");sourceMatches=true;hide("done",true);render();status("Szolgáltatás elszámolása")});
@@ -311,7 +312,7 @@ $("advance").onclick=()=>run(async()=>{
  for(const k of keys){const el=$("sim_"+k);if(el.value===""||!el.checkValidity())throw Error("Érvénytelen szimulációs mennyiség");data[k.replace("_simplex","")]=Number(el.value)}
  await api("/mock/advance","POST",data);await refresh(true);
 });
-$("classificationConfirmed").onchange=invalidate;$("student").onchange=invalidate;$("reason").oninput=invalidate;
+$("student").onchange=invalidate;$("reason").oninput=invalidate;
 async function calculateQuote(revision){
  if(revision!==quoteRevision||session?.state!=="review")return;
  const id=session.id;
@@ -334,7 +335,6 @@ async function calculateQuote(revision){
   else if(message.includes("Manual sheet quantities"))message="Add meg az ellenőrzött mennyiségeket.";
   else if(message.includes("service price"))message="Add meg a szolgáltatás egységárát.";
   else if(message.includes("Add at least one service"))message="Adj hozzá legalább egy szolgáltatást.";
-  else if(message.includes("Confirm physical sheet"))message="Ellenőrizd a lapok besorolását, majd jelöld be a megerősítést.";
   else if(message.includes("Unverified A3 or color copying"))message="A3 vagy színes másolás: írd le a kézi ellenőrzés okát.";
   else if(message.includes("Customer not found"))message="Az ügyfél nem elérhető. Válassz másikat vagy alkalmi ügyfelet.";
   setText("total","—");setText("discountDetail","");$("total").classList.remove("pending");setText("quoteStatus",message);
