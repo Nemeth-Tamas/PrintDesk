@@ -1,3 +1,9 @@
+# Latest checkpoint — 2026-12-07
+
+The historical Saturday handover below is retained for context. **Current committed version is v1.0.0.** Physical calibration evidence and operator color-meter billing policy are in [PHYSICAL_CALIBRATION.md](PHYSICAL_CALIBRATION.md); latest status is in [STATUS.md](STATUS.md). No further physical testing requested today. To deploy after finishing any open mock session: `cd "$HOME/printdesk" && git pull --ff-only origin main && bash scripts/enable_live.sh`. Software regression and read-only smoke must pass before live operation; deployment is not yet confirmed. A3/color-copy review safeguards remain, color duplex tariffs need operator input, and direct thermal printing remains pending hardware details. Do not follow the older v0.9.0 activation procedure below for the current release.
+
+---
+
 # PrintDesk — Monday handover
 
 **Prepared:** Saturday, 2026-12-05 (Europe/Budapest)  
