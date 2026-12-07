@@ -1,4 +1,4 @@
-"""Mock-only HTTP session lifecycle until real hardware calibration."""
+"""Explicitly gated live and mock session lifecycle."""
 from dataclasses import asdict
 from datetime import date
 from contextlib import closing
@@ -15,7 +15,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.printer.backend import MockPrinter
-from app.printer.snmp import PrinterError
+from app.printer.snmp import PrinterError, SNMPPrinter
 from app.sessions import SessionEngine, SessionConflict
 from app.pricing import PricingError
 
@@ -65,6 +65,7 @@ class CheckoutOptions(BaseModel):
     student: bool = False
     custom_discounts: dict[str, int] | None = None
     reason: str = Field(default="", max_length=500)
+    classification_confirmed: bool = False
     customer_id: str | None = Field(default=None, max_length=64)
     items: list[ServiceItem] = Field(default_factory=list, max_length=50)
 
@@ -90,17 +91,19 @@ class TariffSettings(BaseModel):
     rates: dict[str, int | None]
 
 
-def session_router(printer, backend, db_path):
+def session_router(printer, backend, db_path, *, live_enabled=False):
     router = APIRouter(prefix="/api")
-    engine = SessionEngine(db_path, printer, f"mock:{uuid4()}", sheet_aware=True)
-    enabled = backend == "mock" and isinstance(printer, MockPrinter)
+    mock = backend == "mock" and isinstance(printer, MockPrinter)
+    live = backend == "snmp" and isinstance(printer, SNMPPrinter) and live_enabled
+    enabled = mock or live
+    engine = SessionEngine(db_path, printer, f"{'live' if live else 'mock'}:{uuid4()}", sheet_aware=True)
 
-    def mock_only():
+    def billing_enabled():
         if not enabled:
-            raise HTTPException(403, "Live sessions disabled pending hardware calibration")
+            raise HTTPException(403, "Live sessions require explicit activation")
 
     def mutation_guard(x_printdesk_action: Literal["1"] = Header(...)):
-        mock_only()
+        billing_enabled()
 
     def call(function, *args, **kwargs):
         try:
@@ -114,7 +117,7 @@ def session_router(printer, backend, db_path):
 
     @router.get("/sessions/current")
     def current():
-        mock_only()
+        billing_enabled()
         row = call(engine.current)
         return {
             "session": row,
@@ -132,7 +135,7 @@ def session_router(printer, backend, db_path):
 
     @router.get("/services")
     def services():
-        mock_only()
+        billing_enabled()
         return {"catalog": call(engine.catalog)}
 
     @router.put("/services", dependencies=[Depends(mutation_guard)])
@@ -141,7 +144,7 @@ def session_router(printer, backend, db_path):
 
     @router.get("/customers")
     def customers():
-        mock_only()
+        billing_enabled()
         return {"customers": call(engine.customers)}
 
     @router.post("/customers", status_code=201, dependencies=[Depends(mutation_guard)])
@@ -179,7 +182,7 @@ def session_router(printer, backend, db_path):
 
     @router.get("/pricing/volume")
     def volume_settings():
-        mock_only()
+        billing_enabled()
         return {"tiers": call(engine.tiers), "policy": "per_group_unit_huf"}
 
     @router.put("/pricing/volume", dependencies=[Depends(mutation_guard)])
@@ -188,24 +191,24 @@ def session_router(printer, backend, db_path):
 
     @router.get("/sessions/{session_id}/estimate")
     def estimate(session_id: str, student: bool = False):
-        mock_only()
+        billing_enabled()
         return call(engine.estimate, session_id, student=student)
 
     @router.get("/statistics")
     def statistics(day: date | None = None):
-        mock_only()
+        billing_enabled()
         return call(engine.statistics, day.isoformat() if day else None)
 
     @router.get("/sessions/completed")
     def completed(limit: int = 30, offset: int = 0):
-        mock_only()
+        billing_enabled()
         if not 1 <= limit <= 100 or not 0 <= offset <= 1000000:
             raise HTTPException(422, "Invalid pagination")
         return {"sessions": call(engine.completed, limit, offset)}
 
     @router.get("/sessions/completed/{session_id}")
     def completed_detail(session_id: str):
-        mock_only()
+        billing_enabled()
         row = call(engine.completed_by_id, session_id)
         if row is None:
             raise HTTPException(404, "Completed session not found")
@@ -217,7 +220,7 @@ def session_router(printer, backend, db_path):
 
     @router.get("/admin/export.csv")
     def export_csv():
-        mock_only()
+        billing_enabled()
         output = io.StringIO()
         writer = csv.writer(output, delimiter=";")
         writer.writerow(["Azonosító", "Időpont (UTC)", "Típus", "Állapot",
@@ -225,8 +228,8 @@ def session_router(printer, backend, db_path):
         # One snapshot, no customer PII or spreadsheet formula inputs.
         with engine._transaction() as db:
             rows = db.execute("SELECT id,updated_at,kind,checkout FROM sessions "
-                              "WHERE state='completed' AND checkout IS NOT NULL AND source_id LIKE 'mock:%' "
-                              "ORDER BY updated_at,id")
+                              "WHERE state='completed' AND checkout IS NOT NULL AND source_id LIKE ? "
+                              "ORDER BY updated_at,id", (engine.source_pattern,))
             import json
             for row in rows:
                 c = json.loads(row["checkout"])
@@ -235,12 +238,12 @@ def session_router(printer, backend, db_path):
                     sum(c["quantities"].values()), c.get("service_subtotal",0),
                     c["discount_amount"], c["total"]])
         return Response(output.getvalue().encode("utf-8-sig"), media_type="text/csv",
-                        headers={"Content-Disposition": "attachment; filename=printdesk-test.csv",
+                        headers={"Content-Disposition": "attachment; filename=printdesk-" + ("live" if live else "test") + ".csv",
                                  "Cache-Control":"no-store"})
 
     @router.get("/admin/backup")
     def backup():
-        mock_only()
+        billing_enabled()
         # SQLite online backup includes committed state even if the source uses WAL.
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "printdesk.db"
@@ -261,6 +264,8 @@ def session_router(printer, backend, db_path):
 
     @router.post("/mock/advance", dependencies=[Depends(mutation_guard)])
     def advance(simulation: Simulation):
+        if not mock:
+            raise HTTPException(403, "Simulation is disabled in live mode")
         return asdict(call(printer.advance_sheets, **simulation.model_dump()))
 
     return router
