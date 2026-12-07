@@ -382,7 +382,7 @@ class SessionEngine:
             return {"session_id": session_id, "reason": reason, "created_at": stamp}
 
     def statistics(self, day=None):
-        """Completed mock sessions only; paper is raw captured use, not billed sheets."""
+        """Completed sessions in the current mode; paper is raw measured use."""
         params = [self.source_pattern]
         condition = ""
         if day is not None:
@@ -458,7 +458,7 @@ class SessionEngine:
 
     def _checkout_quote(self, db, row, options):
         options = dict(options)
-        confirmed = options.pop("classification_confirmed", False)
+        options.pop("classification_confirmed", None)  # compatibility with earlier clients
         customer_id = options.pop("customer_id", None)
         items = options.pop("items", None)
         customer = None
@@ -480,11 +480,9 @@ class SessionEngine:
                           bool(groups.get("copying_color", {}).get("sheets", 0)) or
                           any(result["quantities"][k] for k in KEYS if k.startswith("a3_")))
             if row["state"] == "review":
-                if confirmed is not True:
-                    raise PricingError("Confirm physical sheet and color classification")
                 if unverified and not options.get("reason", "").strip():
                     raise PricingError("Unverified A3 or color copying requires a review reason")
-            result["classification_confirmed"] = confirmed
+            result["color_classification_policy"] = "printer_counters"
             result["unverified_category"] = unverified
         services = service_lines(items, self._catalog(db))
         if row["kind"] == "service" and not services:
