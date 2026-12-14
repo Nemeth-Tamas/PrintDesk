@@ -50,8 +50,8 @@ class BillingSnapshot:
 
 
 def read_billing_snapshot(printer: SNMPPrinter) -> BillingSnapshot:
-    """Retrieve all 29 values in one read-only SNMP GET."""
-    values = printer.read_values(OIDS)
+    """Read all 29 counters, with smaller GET fallback on transport failure."""
+    values = printer.read_billing_values(OIDS)
     return BillingSnapshot(
         CounterSnapshot(*values[:7], timestamp=datetime.now(timezone.utc).isoformat()),
         values[7], values[8],
