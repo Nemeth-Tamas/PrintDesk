@@ -109,7 +109,9 @@ class PhysicalMeter:
 
     def sample(self):
         try:
-            self.record(SNMPPrinter.from_env().read_billing())
+            if not hasattr(self, "_printer"):
+                self._printer = SNMPPrinter.from_env()
+            self.record(self._printer.read_billing())
         except (PrinterError, ValueError, KeyError) as exc:
             self.fail(str(exc))
 
