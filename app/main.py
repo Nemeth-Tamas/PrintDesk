@@ -19,7 +19,7 @@ from app.printer.snmp import PrinterError
 from app.printer.health import hardware_health
 from app.printer.meter import PhysicalMeter
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 printer = create_printer()
 BACKEND = os.getenv("PRINTER_BACKEND", "mock")
 LIVE_ENABLED = BACKEND == "snmp" and os.getenv("PRINTDESK_LIVE_BILLING", "0") == "1"
