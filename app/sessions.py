@@ -9,7 +9,7 @@ import time
 from uuid import uuid4
 
 from app.printer.snmp import CounterSnapshot, PrinterError
-from app.printer.sheets import BillingSnapshot, SheetGroup, sheet_summary
+from app.printer.sheets import BillingSnapshot, SheetGroup, sheet_summary, difference
 from app.shop import SERVICE_DEFAULTS, validate_catalog, service_lines, customer_data, clean_text
 from app.pricing import quote, DEFAULT_RATES, validate_rates, validate_tiers, PricingError, KEYS, DEFAULT_TIERS
 
@@ -74,6 +74,18 @@ def session_delta(start, end):
     if isinstance(start, BillingSnapshot):
         sheet_summary(start, end)
     return quantities_between(impressions(start), impressions(end))
+
+
+def check_progress(start, end):
+    """Between polls, counters may be out of phase. Only enforce monotonicity."""
+    if type(start) is not type(end):
+        raise SessionConflict("Counter snapshot format changed; investigate session")
+    difference(impressions(start), impressions(end))
+    if isinstance(start, BillingSnapshot):
+        if end.sheets < start.sheets or end.duplex < start.duplex:
+            raise PrinterError("Counter decreased; manual review required")
+        for group in ("printing", "copying"):
+            difference(getattr(start, group), getattr(end, group))
 
 
 def now():
@@ -233,12 +245,17 @@ class SessionEngine:
         with self._transaction() as db:
             row = self._active(db, session_id)
             end = self._read()
-            session_delta(decode(row["last_snapshot"]), end)
-            quantities = session_delta(decode(row["start_snapshot"]), end)
+            check_progress(decode(row["last_snapshot"]), end)
+            start = decode(row["start_snapshot"])
+            quantities = session_delta(start, end)
+            if self.live and not finish and isinstance(start, BillingSnapshot):
+                summary = sheet_summary(start, end)
+                if any("size/duplex allocation ambiguous" not in w for w in summary["warnings"]):
+                    raise PrinterError("Printer counters are temporarily inconsistent; retaining last reading")
             if settle_seconds is not None:
                 time.sleep(settle_seconds)
                 second = self._read()
-                session_delta(end, second)
+                check_progress(end, second)
                 first_data, second_data = asdict(end), asdict(second)
                 for data in (first_data, second_data):
                     data.get("impressions", data).pop("timestamp")
