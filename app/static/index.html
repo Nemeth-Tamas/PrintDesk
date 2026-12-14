@@ -94,7 +94,7 @@ kbd{font:11px system-ui,sans-serif;opacity:.7;border:1px solid currentColor;bord
 </head>
 <body>
 <main>
-<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v1.0.0</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
+<header><div><h1>CELLNET PrintDesk</h1><small>Xerox VersaLink C7025 · v1.0.1</small></div><span class="badge" id="mode">Kapcsolódás…</span></header>
 <nav aria-label="Navigáció"><button id="navDesk" aria-current="page">Pult</button><button id="navHistory">Előzmények</button><button id="navSettings">Árlista</button><button id="navStats">Statisztika</button><button id="navCustomers">Ügyfelek</button><button id="navPrinter">Nyomtató</button><button id="navAdmin">Adminisztráció</button></nav>
 <p id="status" role="status" class="muted">Betöltés…</p>
 <div id="error" class="warning" role="alert" hidden></div>
@@ -161,7 +161,7 @@ const $=id=>document.getElementById(id);
 const labels={a4_bw_simplex:"A4 FF / egyoldalas",a4_bw_duplex:"A4 FF / kétoldalas",a4_color_simplex:"A4 színes / egyoldalas",a4_color_duplex:"A4 színes / kétoldalas",a3_bw_simplex:"A3 FF / egyoldalas",a3_bw_duplex:"A3 FF / kétoldalas",a3_color_simplex:"A3 színes / egyoldalas",a3_color_duplex:"A3 színes / kétoldalas"};
 const groups={a4_bw:"A4 fekete-fehér",a4_color:"A4 színes",a3_bw:"A3 fekete-fehér",a3_color:"A3 színes"};
 const keys=Object.keys(labels), money=n=>new Intl.NumberFormat("hu-HU").format(n)+" Ft";
-let defaults={}, session=null, sourceMatches=true, backend="", busy=false, reviewId=null, approved=null, completed=null, quoteTimer=null, quoteRevision=0, view="desk", historyOffset=0, historyPageSize=20, historyHasNext=false, tierSettings=[], activeStudentId=null, polling=false, actionRevision=0, pollFailed=false, serviceCatalog={}, customerCache=[], editingCustomer=null, authEnabled=false,liveEnabled=false;
+let defaults={}, session=null, sourceMatches=true, backend="", busy=false, reviewId=null, approved=null, completed=null, quoteTimer=null, quoteRevision=0, view="desk", historyOffset=0, historyPageSize=20, historyHasNext=false, tierSettings=[], activeStudentId=null, polling=false, actionRevision=0, pollFailed=false, pollFailures=0, nextPollAt=0, serviceCatalog={}, customerCache=[], editingCustomer=null, authEnabled=false,liveEnabled=false;
 function hide(id,hidden){if($(id).hidden!==hidden)$(id).hidden=hidden}
 function setText(id,value){const el=$(id),s=String(value);if(el.textContent!==s)el.textContent=s}
 function error(msg){$("error").textContent=msg;hide("error",!msg)}
@@ -271,7 +271,10 @@ function render(){
 async function refresh(observe=false,guard=()=>true,quiet=false){
  const current=await api("/sessions/current");if(!guard())return;
  let row=current.session;
- if(observe&&row?.state==="active"&&current.source_matches){row=await api("/sessions/"+row.id+"/observe","POST");if(!guard())return}
+ if(observe&&row?.state==="active"&&current.source_matches){
+  row=await api("/sessions/"+row.id+"/observe","POST");if(!guard())return;
+  if(row.observation_stale){session=row;sourceMatches=current.source_matches;render();throw Error(row.observation_error||"SNMP read failed")}
+ }
  if(row?.kind==="service"&&row.state==="review"&&reviewId!==row.id&&!Object.keys(serviceCatalog).length){
   serviceCatalog=(await api("/services")).catalog;if(!guard())return;
  }
@@ -281,11 +284,18 @@ async function refresh(observe=false,guard=()=>true,quiet=false){
  if(guard()&&(!quiet||changed||pollFailed)){status(session?"Munkamenet betöltve":"Készen áll az új ügyfélre");pollFailed=false}
 }
 async function poll(){
- if(polling||busy||!(backend==="mock"||liveEnabled)||view!=="desk"||session?.state==="review")return;
+ if(polling||busy||Date.now()<nextPollAt||!(backend==="mock"||liveEnabled)||view!=="desk"||session?.state==="review")return;
  polling=true;const revision=actionRevision;
  const guard=()=>revision===actionRevision&&!busy&&view==="desk";
- try{await refresh(true,guard,true)}
- catch(e){if(guard()){pollFailed=true;status("Kapcsolati hiba · utolsó ismert számlálók");setText("estimateNote","A becslés nem frissült.");}}
+ try{await refresh(true,guard,true);if(guard()){pollFailures=0;nextPollAt=Date.now()+(liveEnabled?4000:2000)}}
+ catch(e){if(guard()){
+  pollFailed=true;pollFailures++;
+  const delay=Math.min(30000,5000*2**Math.min(pollFailures-1,3));
+  nextPollAt=Date.now()+delay;
+  const stamp=session?.last_snapshot?.impressions?.timestamp;
+  status("Mérés átmenetileg nem friss · újrapróbálkozás "+(delay/1000)+" mp múlva");
+  setText("estimateNote","Utolsó ismert mérés"+(stamp?" ("+new Date(stamp).toLocaleTimeString("hu-HU")+")":"")+" · "+(e.message||"SNMP hiba"));
+ }}
  finally{polling=false}
 }
 function readOptions(){
