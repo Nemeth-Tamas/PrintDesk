@@ -25,6 +25,37 @@ class SheetTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][-29:], list(OIDS))
             return snap
 
+    def test_full_request_timeout_falls_back_to_small_batches(self):
+        printer = SNMPPrinter("127.0.0.1", "test")
+        values = dict(zip(OIDS, VALUES))
+        def respond(command, **kwargs):
+            requested = command[command.index("udp:127.0.0.1:161")+1:]
+            if len(requested) > 7:
+                return subprocess.CompletedProcess(command, 1, "", "Timeout: No Response")
+            return subprocess.CompletedProcess(command, 0,
+                "\n".join(str(values[oid]) for oid in requested), "")
+        with patch("app.printer.snmp.subprocess.run", side_effect=respond) as run:
+            snap = printer.read_billing()
+            self.assertEqual(snap.sheets, 350189)
+            self.assertEqual(snap.copying.bw_duplex, 17793)
+            self.assertEqual(run.call_count, 6)
+            printer.read_billing()
+            self.assertEqual(run.call_count, 11)
+
+    def test_chunk_failure_does_not_return_partial_snapshot(self):
+        printer = SNMPPrinter("127.0.0.1", "test")
+        printer._billing_chunked = True
+        values = dict(zip(OIDS, VALUES))
+        def respond(command, **kwargs):
+            requested = command[command.index("udp:127.0.0.1:161")+1:]
+            if OIDS[14] in requested:
+                return subprocess.CompletedProcess(command, 1, "", "Timeout")
+            return subprocess.CompletedProcess(command, 0,
+                "\n".join(str(values[oid]) for oid in requested), "")
+        with patch("app.printer.snmp.subprocess.run", side_effect=respond):
+            with self.assertRaises(PrinterError):
+                printer.read_billing()
+
     def test_baseline_and_zero_difference(self):
         start = self.baseline()
         self.assertEqual(start.sheets, 350189)
