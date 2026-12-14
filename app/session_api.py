@@ -161,7 +161,20 @@ def session_router(printer, backend, db_path, *, live_enabled=False):
 
     @router.post("/sessions/{session_id}/observe", dependencies=[Depends(mutation_guard)])
     def observe(session_id: str):
-        return call(engine.observe, session_id)
+        if not live:
+            return call(engine.observe, session_id)
+        try:
+            return engine.observe(session_id)
+        except SessionConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        except PrinterError as exc:
+            # Expected transient failure while a job is running. Explicitly
+            # identify stale readings; never turn a failed final read into a sale.
+            row = call(engine.current)
+            if (not row or row["id"] != session_id or row["state"] != "active"
+                    or row["source_id"] != engine.source_id):
+                raise HTTPException(409, "Session changed during observation") from None
+            return {**row, "observation_error": str(exc), "observation_stale": True}
 
     @router.post("/sessions/{session_id}/stop", dependencies=[Depends(mutation_guard)])
     def stop(session_id: str, confirmation: ConfirmStop):
