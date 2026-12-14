@@ -5,6 +5,10 @@ import json
 import os
 import re
 import subprocess
+from threading import RLock
+
+# Serialize read requests within the application, including the physical meter.
+_READ_LOCK = RLock()
 
 
 class PrinterError(RuntimeError):
@@ -50,6 +54,7 @@ class SNMPPrinter:
         self.port = port
         self.timeout = timeout
         self.retries = retries
+        self._billing_chunked = False
 
     @classmethod
     def from_env(cls):
@@ -64,7 +69,10 @@ class SNMPPrinter:
         )
 
     def read_values(self, oids):
-        oids = tuple(oids)
+        with _READ_LOCK:
+            return self._read_values(tuple(oids))
+
+    def _read_values(self, oids):
         command = [
             "snmpget", "-v2c", "-c", self.community, "-Oqv",
             "-t", str(self.timeout), "-r", str(self.retries),
@@ -80,6 +88,8 @@ class SNMPPrinter:
         except (OSError, subprocess.TimeoutExpired):
             raise PrinterError("SNMP client unavailable or timed out") from None
         if result.returncode:
+            if "timeout" in result.stderr.lower() or "no response" in result.stderr.lower():
+                raise PrinterError("SNMP response timeout")
             raise PrinterError("SNMP request failed")
         lines = result.stdout.splitlines()
         if len(lines) != len(oids) or any(
@@ -87,6 +97,18 @@ class SNMPPrinter:
         ):
             raise PrinterError("Missing or nonnumeric SNMP counters")
         return tuple(int(line) for line in lines)
+
+    def read_billing_values(self, oids):
+        """Try one GET, then smaller requests; never reuse partial results."""
+        oids = tuple(oids)
+        with _READ_LOCK:
+            if not self._billing_chunked:
+                try:
+                    return self.read_values(oids)
+                except PrinterError:
+                    self._billing_chunked = True
+            return tuple(value for i in range(0, len(oids), 7)
+                         for value in self.read_values(oids[i:i+7]))
 
     def read_billing(self):
         from app.printer.sheets import read_billing_snapshot
