@@ -1,11 +1,13 @@
 """Live-mode guards exercised against synthetic counters; never prints."""
 import tempfile
+from dataclasses import replace
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from app.printer.backend import MockPrinter
 from app.pricing import PricingError, KEYS
+from app.printer.snmp import PrinterError
 from app.sessions import SessionEngine, SessionConflict
 
 
@@ -20,6 +22,29 @@ class LiveTests(unittest.TestCase):
         p = patch("app.sessions.time.sleep")
         p.start()
         self.addCleanup(p.stop)
+
+    def test_large_job_transient_lag_and_transport_recovery(self):
+        sid = self.live.start()["id"]
+        self.printer.advance_sheets(a4_bw_duplex=86)
+        good = self.live.observe(sid)
+        snap = self.printer.read_billing()
+        lagged = replace(snap, impressions=replace(snap.impressions,
+            total=snap.impressions.total+1, bw=snap.impressions.bw+1,
+            a4_equivalent=snap.impressions.a4_equivalent+1))
+        with patch.object(self.printer,"read_billing",return_value=lagged):
+            with self.assertRaises(PrinterError):
+                self.live.observe(sid)
+        self.assertEqual(self.live.current(),good)
+        self.printer.set_online(False)
+        with self.assertRaises(PrinterError):
+            self.live.observe(sid)
+        self.assertEqual(self.live.current(),good)
+        self.printer.set_online(True)
+        self.printer.advance_sheets(a4_bw_duplex=8)
+        row = self.live.stop_stable(sid)
+        self.assertEqual(row["sheet_summary"]["sheets"],94)
+        self.assertEqual(row["sheet_summary"]["impression_delta"]["total"],188)
+        self.assertEqual(self.live.preview(sid)["total"],4700)
 
     def test_automatic_quote_and_expected_total(self):
         sid = self.live.start()["id"]
